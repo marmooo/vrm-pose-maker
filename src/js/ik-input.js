@@ -11,7 +11,7 @@
  * 自分が使う入力だけ他へ伝えない。OrbitControls は、ボーン操作と同じく controls.enabled で止める。
  */
 import * as THREE from "three";
-import { IK_CHAINS, isArmHit, SURFACE_OFFSET } from "./ik.js";
+import { bodyFromHit, IK_CHAINS, isArmHit, SURFACE_OFFSET } from "./ik.js";
 
 export class IkInput {
   /**
@@ -27,6 +27,7 @@ export class IkInput {
     this._ik = ik;
     this._cb = callbacks;
     this._placing = null; // 目標点を置く最中の部位
+    this._pickingFrom = null; // 体の点(モデルの上の点)を選ぶ最中の鎖
     this._drag = null; // { chain, offset }
     this._pending = null; // 追随の更新待ち(画面の更新ごとに1回だけ処理する)
     this._raycaster = new THREE.Raycaster();
@@ -43,7 +44,10 @@ export class IkInput {
     }, { passive: false });
     window.addEventListener("touchend", (e) => this._onUp(e.changedTouches[0]));
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this._placing) this.cancelPlacing();
+      if (e.key === "Escape") {
+        this.cancelPlacing();
+        this.cancelPickingFrom();
+      }
     });
   }
 
@@ -51,11 +55,33 @@ export class IkInput {
     return this._placing;
   }
 
-  beginPlacing(chain) {
+  /** @param {boolean} click true なら、ドラッグで追随させず、クリックだけで置く */
+  beginPlacing(chain, click = IK_CHAINS[chain]?.body) {
     if (!IK_CHAINS[chain]) return;
     this._placing = chain;
+    this._placingClick = !!click;
     this._canvas.style.cursor = "crosshair";
     this._cb.onPlacingChange?.(chain);
+  }
+
+  get pickingFrom() {
+    return this._pickingFrom;
+  }
+
+  /** 体の点を、モデルの上のクリックで選ぶ(ドラッグは使わない) */
+  beginPickingFrom(chain) {
+    if (!IK_CHAINS[chain]?.body) return;
+    this.cancelPlacing();
+    this._pickingFrom = chain;
+    this._canvas.style.cursor = "crosshair";
+    this._cb.onPlacingChange?.(null);
+  }
+
+  cancelPickingFrom() {
+    if (!this._pickingFrom) return;
+    this._pickingFrom = null;
+    this._canvas.style.cursor = "";
+    this._cb.onPlacingChange?.(null);
   }
 
   cancelPlacing() {
@@ -90,6 +116,23 @@ export class IkInput {
     if (e.button !== undefined && e.button !== 0) return;
     const vrm = this._cb.getVrm();
     if (!vrm) return;
+    if (this._pickingFrom) {
+      const chain = this._pickingFrom;
+      const ray = this._setRay(p);
+      const meshes = [];
+      vrm.scene.traverse((o) => {
+        if (o.isSkinnedMesh && o.visible) meshes.push(o);
+      });
+      const hit = ray.intersectObjects(meshes, false)[0];
+      if (!hit) return; // モデルに当たらなければ、選び直せる(カメラの操作はそのまま通す)
+      const from = bodyFromHit(vrm, hit, ray.ray.direction);
+      // すね・足先は選べない(選び直せる)
+      if (from && this._ik.setBodyFrom(vrm, chain, from)) {
+        this.cancelPickingFrom();
+      }
+      this._swallow(e);
+      return;
+    }
     if (this._placing) {
       // 押した所に置いて、離すまで追随させる。ボーン選択やモデル移動には渡さない
       // (カメラ回転は OrbitControls が別の入力で受けるので、controls.enabled で止める)
@@ -100,6 +143,15 @@ export class IkInput {
       const had = this._ik.getTarget(vrm, chain);
       this._ik.setTarget(vrm, chain, placed.point, placed.normal);
       if (!had) this._ik.applyPending(vrm, chain); // 置く前に選んでおいた部位を使う
+      if (this._placingClick) {
+        // 体の点は、クリックだけで置く(ドラッグで追随はさせない)
+        this._ik.beginFollow(vrm, chain);
+        this._ik.endFollow(vrm, chain);
+        this.cancelPlacing();
+        this._ik.setActiveVrm(vrm);
+        this._swallow(e);
+        return;
+      }
       this._beginDrag(chain, null);
       this._swallow(e);
       return;
@@ -173,14 +225,30 @@ export class IkInput {
     const ray = this._setRay(p);
     // 動かしている腕(上腕から指先まで)は、位置ではなくメッシュで見分けて無視する
     // (手は表面に接しているので、位置で除くと、手の下の体の表面まで除いてしまう)
-    const reject = (_pt, hit) => isArmHit(vrm, chain, hit);
+    let rejected = false;
+    const reject = (_pt, hit) => {
+      const own = isArmHit(vrm, chain, hit);
+      if (own) rejected = true;
+      return own;
+    };
     let best = this._cb.pickPoint(ray, reject);
     const ground = ray.ray.intersectPlane(
       new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
       new THREE.Vector3(),
     );
     const bestDist = best ? best.point.distanceTo(ray.ray.origin) : Infinity;
-    if (ground && ground.distanceTo(ray.ray.origin) < bestDist) {
+    // 自分の腕・脚をすり抜けた視線が、遠い地面に当たるときは、置かない(目標が遠くへ飛ぶ)
+    // (ほぼ水平の視線が、何十 m も先の地面に当たる場合も同じ)
+    const away = ground
+      ? Math.hypot(
+        ground.x - vrm.scene.position.x,
+        ground.z - vrm.scene.position.z,
+      )
+      : 0;
+    if (
+      ground && ground.distanceTo(ray.ray.origin) < bestDist &&
+      !(away > (rejected ? FAR_GROUND : FAR_ANYWAY))
+    ) {
       best = { point: ground, normal: new THREE.Vector3(0, 1, 0) };
     }
     return best;
@@ -200,3 +268,7 @@ export class IkInput {
 }
 
 const _tmp = new THREE.Vector3();
+/** 自分の腕・脚の向こうの地面が、モデルからこれ(m)より遠いときは、目標にしない */
+const FAR_GROUND = 2.5;
+/** どの視線でも、地面がこれ(m)より遠いときは、目標にしない */
+const FAR_ANYWAY = 5;

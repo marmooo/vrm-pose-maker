@@ -77,7 +77,13 @@ const RANDOM_ANIMATION_TRANSITION_S = 0.5;
 console.info("[vrm-pose-app] build: 2026-10-18-perf-v1");
 
 /** IK の画面に出す部位 */
-const IK_UI_CHAINS = ["leftHand", "rightHand", "leftFoot", "rightFoot"];
+const IK_UI_CHAINS = [
+  "leftHand",
+  "rightHand",
+  "leftFoot",
+  "rightFoot",
+  "body",
+];
 // 手のひらでは触れない部位(握れない。面の上での回転も決めない)
 const NON_PALM_PARTS = ["fingers", "elbow", "forearm"];
 
@@ -266,6 +272,8 @@ class App {
         return meshes;
       },
       onChange: () => this._syncIkUi(),
+      // IK で、モデルの位置・向きが変わった(歩く・寝る・向き直るなど): 「オブジェクト」タブの回転・拡大率を合わせる
+      onSceneMoved: (vrm) => this._refreshTransformControls(vrm),
     });
     this._scene.ik = this._ik;
     this._ikInput = new IkInput(this._canvas, this._scene, this._ik, {
@@ -438,13 +446,14 @@ class App {
         "change",
         (e) => {
           if (!this._vrm) return;
+          const rc = this._ikRoute(chain);
           if (!e.target.checked) {
-            this._ik.setEnabled(this._vrm, chain, false);
-            if (this._ikInput.placing === chain) this._ikInput.cancelPlacing();
-          } else if (this._ik.getTarget(this._vrm, chain)) {
-            this._ik.setEnabled(this._vrm, chain, true);
+            this._ik.setEnabled(this._vrm, rc, false);
+            if (this._ikInput.placing === rc) this._ikInput.cancelPlacing();
+          } else if (this._ik.getTarget(this._vrm, rc)) {
+            this._ik.setEnabled(this._vrm, rc, true);
           } else {
-            this._ikInput.beginPlacing(chain); // まだ場所が無いので、まず指定してもらう
+            this._ikInput.beginPlacing(rc, chain === "body"); // まだ場所が無いので、まず指定してもらう
           }
           this._syncIkUi();
         },
@@ -453,6 +462,7 @@ class App {
         "change",
         (e) => {
           if (!this._vrm) return;
+          if (chain === "body") this._ik.clearBodyRoute(this._vrm);
           this._ik.setPart(this._vrm, chain, e.target.value);
           this._syncIkUi(); // 指の選択欄の表示を合わせる
         },
@@ -531,13 +541,21 @@ class App {
         ?.addEventListener("click", () => {
           if (this._vrm) this._ik.autoGrip(this._vrm, chain);
         });
+      document.querySelector(`[data-ik-pick-from="${chain}"]`)
+        ?.addEventListener("click", () => {
+          if (!this._vrm) return;
+          if (this._ikInput.pickingFrom === chain) {
+            this._ikInput.cancelPickingFrom();
+          } else this._ikInput.beginPickingFrom(chain);
+        });
       document.querySelector(`[data-ik-place="${chain}"]`)?.addEventListener(
         "click",
         () => {
           if (!this._vrm) return;
           // 指定している途中でもう一度押すと、指定をやめる
-          if (this._ikInput.placing === chain) this._ikInput.cancelPlacing();
-          else this._ikInput.beginPlacing(chain);
+          const rc = this._ikRoute(chain);
+          if (this._ikInput.placing === rc) this._ikInput.cancelPlacing();
+          else this._ikInput.beginPlacing(rc, chain === "body");
         },
       );
     }
@@ -1076,23 +1094,35 @@ class App {
   }
 
   /** IK のスイッチ・ボタンを、今のモデルの目標点に合わせる。 */
+  /** 体の点の欄が、いま実際に使っている鎖(脚の点を選んだときは、足の鎖) */
+  _ikRoute(chain) {
+    return chain === "body" && this._vrm
+      ? this._ik.bodyRoute(this._vrm)
+      : chain;
+  }
+
   _syncIkUi() {
     const placing = this._ikInput?.placing ?? null;
     for (const chain of IK_UI_CHAINS) {
-      const target = this._vrm && this._ik.getTarget(this._vrm, chain);
+      const rc = this._ikRoute(chain);
+      const target = this._vrm && this._ik.getTarget(this._vrm, rc);
       const toggle = document.getElementById(`ik-${chain}`);
       // 場所を指定している間は、まだ目標点がなくてもオンに見せる(オフにすると指定をやめられる)
-      if (toggle) toggle.checked = !!target?.enabled || placing === chain;
+      if (toggle) toggle.checked = !!target?.enabled || placing === rc;
       document.querySelector(`[data-ik-place="${chain}"]`)?.classList.toggle(
         "active",
-        placing === chain,
+        placing === rc,
       );
       const part = document.getElementById(`ik-part-${chain}`);
       if (part) {
         const pending = this._ik.getPending(chain); // 置く前に選んだ部位・指
         part.disabled = !this._vrm; // 置く前でも選べる(次に置く目標点に使う)
-        part.value = target?.part ?? pending.part ??
-          (chain.endsWith("Foot") ? "sole" : "center");
+        part.value = (rc === chain ? target?.part : "pick") ?? pending.part ??
+          (chain === "body"
+            ? "seat"
+            : chain.endsWith("Foot")
+            ? "sole"
+            : "center");
         document.getElementById(`ik-fingers-row-${chain}`)?.classList.toggle(
           "d-none",
           part.value !== "fingers",
@@ -1136,7 +1166,19 @@ class App {
           NON_PALM_PARTS.includes(target.part);
       }
     }
-    document.getElementById("ik-hint")?.classList.toggle("d-none", !placing);
+    const picking = this._ikInput?.pickingFrom ?? null;
+    document.querySelector('[data-ik-pick-from="body"]')?.classList.toggle(
+      "active",
+      picking === "body",
+    );
+    // 選択中・指定中のボタンは、ラベルも「選択中…」「指定中…」に切り替える(元のラベルは覚えておく)
+    document.querySelectorAll("[data-label-active]").forEach((btn) => {
+      btn.dataset.label ??= btn.textContent;
+      const on = btn.dataset.ikPlace
+        ? placing === this._ikRoute(btn.dataset.ikPlace)
+        : picking === btn.dataset.ikPickFrom;
+      btn.textContent = on ? btn.dataset.labelActive : btn.dataset.label;
+    });
   }
 
   /** レイが当たる一番手前の表面の点と向き(オブジェクトとモデルが対象)。IK の目標点の指定に使う。 */
@@ -1339,6 +1381,25 @@ class App {
     return entries.find((e) =>
       e.kind === "model" && e.id === this._activeModelId
     ) ?? null;
+  }
+
+  /** 「オブジェクト」タブを開いていて、モデルを選んでいるときだけ、モデルに回転・拡大縮小のギズモを出す。 */
+  /** 選んでいるモデルの回転・拡大率の表示を、今のモデルの値に合わせる(操作中のスライダーがあれば触らない。間引く) */
+  _refreshTransformControls(vrm) {
+    if (vrm !== this._vrm || this._currentSelection()?.kind !== "model") return;
+    const el = document.getElementById("object-controls");
+    if (!el || el.contains(document.activeElement)) return;
+    const now = performance.now();
+    if (now - (this._transformRefreshAt ?? 0) < 100) {
+      clearTimeout(this._transformRefreshTimer);
+      this._transformRefreshTimer = setTimeout(
+        () => this._refreshTransformControls(vrm),
+        120,
+      );
+      return;
+    }
+    this._transformRefreshAt = now;
+    renderTransformControls(el, vrm.scene);
   }
 
   /** 「オブジェクト」タブを開いていて、モデルを選んでいるときだけ、モデルに回転・拡大縮小のギズモを出す。 */

@@ -489,7 +489,17 @@ export class SurfaceColliderShape {
   }
 
   /** three-vrm の他の形(sphere / capsule)と同じ引数と戻り値。戻り値が負なら衝突していて、target(長さ 1)の向きへ -戻り値 だけ押し出す。 */
-  calculateCollision(colliderMatrix, objectPosition, objectRadius, target) {
+  /**
+   * @param {number} [deepReach] 0 より大きければ、表面から遠い(層の内部と判定できない)点も、この距離(m)までは、
+   *   最近点の面の向きで内側か外側かを決めて調べる。穴の開いた(閉じていない)層の、深くめり込んだ点を見つけるのに使う
+   */
+  calculateCollision(
+    colliderMatrix,
+    objectPosition,
+    objectRadius,
+    target,
+    deepReach = 0,
+  ) {
     const e = colliderMatrix.elements;
     const sx2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
     const sy2 = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
@@ -514,8 +524,11 @@ export class SurfaceColliderShape {
     let worstDistance = 0;
     for (const layer of this.layers) {
       if (!layer.closest(lx, ly, lz, reach)) {
-        if (!layer.isInterior(lx, ly, lz)) continue;
-        if (!layer.closest(lx, ly, lz, layer.extent)) continue;
+        if (layer.isInterior(lx, ly, lz)) {
+          if (!layer.closest(lx, ly, lz, layer.extent)) continue;
+        } else if (
+          !(deepReach > 0 && layer.closest(lx, ly, lz, deepReach / scale))
+        ) continue;
       }
       const push = clearance - layer.signedDistance;
       if (push > worst) {

@@ -386,7 +386,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-leftHand">
                 <label class="form-check-label small" for="ik-leftHand">左手</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftHand" title="押したまま画面の上を動かして、手を置く場所を決めます">場所を指定</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftHand" data-label-active="指定中…" title="押したまま画面の上を動かして、手を置く場所を決めます">場所を指定</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="手のどこを面に当てるかを選びます。手のひら(中心)は物を握るとき、掌底は打撃のように手のひらの下側を当てるとき、手の甲は甲で触れるときに使います。">
               <label class="small text-secondary text-nowrap" for="ik-part-leftHand">触れる部位</label>
@@ -445,7 +445,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-rightHand">
                 <label class="form-check-label small" for="ik-rightHand">右手</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightHand" title="押したまま画面の上を動かして、手を置く場所を決めます">場所を指定</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightHand" data-label-active="指定中…" title="押したまま画面の上を動かして、手を置く場所を決めます">場所を指定</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="手のどこを面に当てるかを選びます。手のひら(中心)は物を握るとき、掌底は打撃のように手のひらの下側を当てるとき、手の甲は甲で触れるときに使います。">
               <label class="small text-secondary text-nowrap" for="ik-part-rightHand">触れる部位</label>
@@ -510,7 +510,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-leftFoot">
                 <label class="form-check-label small" for="ik-leftFoot">左足</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftFoot" title="キャンバスを押したままドラッグして、足を置く場所を決めます">目標を指定</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftFoot" data-label-active="指定中…" title="キャンバスを押したままドラッグして、足を置く場所を決めます">目標を指定</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="足のどの部分を面に触れさせるか。足裏はかかととつま先の両方、かかとだけはつま先を上げる、つま先だけはかかとを上げる(つま先立ち)。">
               <label class="small text-secondary text-nowrap" for="ik-part-leftFoot">触れる部位</label>
@@ -531,7 +531,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-rightFoot">
                 <label class="form-check-label small" for="ik-rightFoot">右足</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightFoot" title="キャンバスを押したままドラッグして、足を置く場所を決めます">目標を指定</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightFoot" data-label-active="指定中…" title="キャンバスを押したままドラッグして、足を置く場所を決めます">目標を指定</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="足のどの部分を面に触れさせるか。足裏はかかととつま先の両方、かかとだけはつま先を上げる、つま先だけはかかとを上げる(つま先立ち)。">
               <label class="small text-secondary text-nowrap" for="ik-part-rightFoot">触れる部位</label>
@@ -547,7 +547,26 @@
               <label class="small text-secondary text-nowrap" for="ik-roll-rightFoot">足の回転</label>
               <input type="range" class="form-range" id="ik-roll-rightFoot" min="-180" max="180" step="1" value="0" disabled>
             </div>
-            <div id="ik-hint" class="small text-info mb-2 d-none">画面を押したまま動かして場所を決め、離すと確定します(Esc で中止)</div>
+            <hr class="border-secondary">
+            <div class="small fw-bold text-secondary mb-2" title="① 「体の点を選ぶ」を押して、モデルの触れさせたい場所(お尻・背中・肩・腿など)をクリックします(お尻・背中は、選ばなくても使えます)。② 「目標を指定」を押して、触れる先(椅子・箱・壁・床など)をクリックします。スイッチをオフにすると解放します。">体の点を置く (IK)</div>
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" data-ik-pick-from="body" data-label-active="選択中…" title="モデルの、触れさせたい場所(お尻・背中・肩・腿・手の指・頭など)をクリックして選びます。足先・すねは「足を置く」を使ってください">① 体の点を選ぶ</button>
+            </div>
+            <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="体のどの部分を面に触れさせるか。お尻は座る、背中はもたれる、「選んだ点」は①で選んだ点。">
+              <label class="small text-secondary text-nowrap" for="ik-part-body">触れる部位</label>
+              <select class="form-select form-select-sm" id="ik-part-body" disabled>
+                <option value="seat" selected>お尻(座る)</option>
+                <option value="back">背中(もたれる)</option>
+                <option value="pick">選んだ点</option>
+              </select>
+            </div>
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <div class="form-check form-switch mb-0 flex-grow-1">
+                <input class="form-check-input" type="checkbox" role="switch" id="ik-body">
+                <label class="form-check-label small" for="ik-body">体</label>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" data-ik-place="body" data-label-active="指定中…" title="触れる先(椅子・箱・壁・床など)をクリックして決めます">② 目標を指定</button>
+            </div>
             <hr class="border-secondary">
             <div class="small fw-bold text-secondary mb-2">揺れ物の突き抜け軽減</div>
             <div class="mb-1">

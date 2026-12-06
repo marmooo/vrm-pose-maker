@@ -363,12 +363,12 @@
       "order": "ZXY",
       "x": {
         "range": [
-          -50,
-          20
+          -20,
+          50
         ],
         "randomRange": [
-          -25,
-          20
+          -20,
+          25
         ],
         "motion": "dorsiflexion(-: toes up)/plantarflexion(+: toes down)"
       },
@@ -381,10 +381,10 @@
       },
       "z": {
         "range": [
-          -15,
-          35
+          -35,
+          15
         ],
-        "motion": "eversion(-)/inversion(+: sole turns inward)"
+        "motion": "inversion(-: sole turns inward)/eversion(+: sole turns outward)"
       }
     },
     "leftToes": {

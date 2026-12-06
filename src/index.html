@@ -386,7 +386,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-leftHand">
                 <label class="form-check-label small" for="ik-leftHand">Left hand</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftHand" title="Press and drag over the canvas to choose where the hand goes">Set target</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftHand" data-label-active="Placing…" title="Press and drag over the canvas to choose where the hand goes">Set target</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="Which part of the hand touches the surface. Palm (center) is for gripping, heel of palm is for striking with the lower palm, back of hand is for touching with the back.">
               <label class="small text-secondary text-nowrap" for="ik-part-leftHand">Touching part</label>
@@ -445,7 +445,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-rightHand">
                 <label class="form-check-label small" for="ik-rightHand">Right hand</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightHand" title="Press and drag over the canvas to choose where the hand goes">Set target</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightHand" data-label-active="Placing…" title="Press and drag over the canvas to choose where the hand goes">Set target</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="Which part of the hand touches the surface. Palm (center) is for gripping, heel of palm is for striking with the lower palm, back of hand is for touching with the back.">
               <label class="small text-secondary text-nowrap" for="ik-part-rightHand">Touching part</label>
@@ -510,7 +510,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-leftFoot">
                 <label class="form-check-label small" for="ik-leftFoot">Left foot</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftFoot" title="Press and drag over the canvas to choose where the foot goes">Set target</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="leftFoot" data-label-active="Placing…" title="Press and drag over the canvas to choose where the foot goes">Set target</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="Which part of the foot touches the surface. Sole = heel and toes both touch, Heel only = toes raised, Toes only = heel raised (tiptoe).">
               <label class="small text-secondary text-nowrap" for="ik-part-leftFoot">Touching part</label>
@@ -531,7 +531,7 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-rightFoot">
                 <label class="form-check-label small" for="ik-rightFoot">Right foot</label>
               </div>
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightFoot" title="Press and drag over the canvas to choose where the foot goes">Set target</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ik-place="rightFoot" data-label-active="Placing…" title="Press and drag over the canvas to choose where the foot goes">Set target</button>
             </div>
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="Which part of the foot touches the surface. Sole = heel and toes both touch, Heel only = toes raised, Toes only = heel raised (tiptoe).">
               <label class="small text-secondary text-nowrap" for="ik-part-rightFoot">Touching part</label>
@@ -547,7 +547,26 @@
               <label class="small text-secondary text-nowrap" for="ik-roll-rightFoot">Foot rotation</label>
               <input type="range" class="form-range" id="ik-roll-rightFoot" min="-180" max="180" step="1" value="0" disabled>
             </div>
-            <div id="ik-hint" class="small text-info mb-2 d-none">Press and drag on the canvas to choose the spot; release to confirm (Esc to cancel)</div>
+            <hr class="border-secondary">
+            <div class="small fw-bold text-secondary mb-2" title="1) Press “Pick body point” and click the spot on the model you want to touch with (seat, back, shoulder, thigh…); the seat and back work without picking. 2) Press “Set target” and click what it touches (a chair, box, wall, floor…). Turn the switch off to release it.">Body point (IK)</div>
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" data-ik-pick-from="body" data-label-active="Picking…" title="Click the spot on the model to touch with (seat, back, shoulder, thigh, fingers, head…). For feet and shins, use the foot placement">1. Pick body point</button>
+            </div>
+            <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="Which part of the body touches the surface: the seat to sit, the back to lean, “Picked point” for the point chosen in step 1.">
+              <label class="small text-secondary text-nowrap" for="ik-part-body">Touching part</label>
+              <select class="form-select form-select-sm" id="ik-part-body" disabled>
+                <option value="seat" selected>Seat (sit)</option>
+                <option value="back">Back (lean)</option>
+                <option value="pick">Picked point</option>
+              </select>
+            </div>
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <div class="form-check form-switch mb-0 flex-grow-1">
+                <input class="form-check-input" type="checkbox" role="switch" id="ik-body">
+                <label class="form-check-label small" for="ik-body">Body</label>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" data-ik-place="body" data-label-active="Placing…" title="Click what it touches (a chair, box, wall, floor…)">2. Set target</button>
+            </div>
             <hr class="border-secondary">
             <div class="small fw-bold text-secondary mb-2">Hair & clothes clipping</div>
             <div class="mb-1">
