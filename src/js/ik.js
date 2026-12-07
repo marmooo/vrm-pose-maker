@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import { getBoneLimit } from "./bone-limits.js";
 import { ContactIndex } from "./contact-index.js";
-import { planFootOnLeg } from "./ik-foot-on-leg.js";
+import { planFootOnBody } from "./ik-foot-on-body.js";
 
 /**
  * IK で動かせる部位。
@@ -230,16 +230,16 @@ const FOOT_TWIST_LENGTH = 0.15; // 足が水平からずれた角度(rad)を、�
 const PLANT_ITERATIONS = 80;
 const PLANT_ROT_SCALE = 0.25; // 手のひらの向きは、位置より軽く見る
 const PLANT_LEG_WEIGHT = 5; // 足が浮く・傾く量(m)の重み
-/** 反対の脚(太もも・膝・すね)に付ける足の目標か */
+/** 自分の体の、自分の脚以外の部位(反対の脚・胴・頭・腕・手)に付ける足の目標か */
 const isOnOtherLeg = (chain, e) =>
-  !!IK_CHAINS[chain].foot && !limbPart(chain, e.part) && !!e.anchor?.own &&
-  new RegExp(
-    `^${
-      IK_CHAINS[chain].side === "left" ? "right" : "left"
-    }(UpperLeg|LowerLeg)$`,
-  ).test(e.anchor.name);
+  !!IK_CHAINS[chain].foot && !!e.anchor?.own &&
+  !isOwnPart(e.anchor.name, IK_CHAINS[chain].side, true);
 /** 反対の脚に付ける足が、これ(m)より離れて止まったら、両脚をまとめて解き直す */
 const LEG_MISSED = 0.03;
+/** 両脚で解けなかったとき、これ(m)以内まで届いていれば、その姿勢を残す */
+const LEG_NEAR = 0.06;
+/** 膝・すねの位置は骨の上の点なので、表面までの半径の分(m)は、届いているものとして数える */
+const LEG_LIMB = 0.06;
 const PLAN_MOVE = 0.01; // 目標がこれ(m)以上動いたら、解き直す
 const PLAN_DONE = 0.015; // 解の悪さ(m)がこれより小さければ、ほかの初期姿勢は試さない
 // 試す初期姿勢 [前屈(rad), 腰を下げる量, お尻を引く量, 腕を膝の外へ回す量(m)](2・3 番目は、脚の長さに対する割合)
@@ -4684,6 +4684,17 @@ export class IkManager {
       "rightUpperLeg",
       "rightLowerLeg",
       "rightFoot",
+      "spine",
+      "chest",
+      "upperChest",
+      "neck",
+      "head",
+      "leftUpperArm",
+      "leftLowerArm",
+      "leftHand",
+      "rightUpperArm",
+      "rightLowerArm",
+      "rightHand",
     ]
       .flatMap((b) =>
         vrm.humanoid.getNormalizedBoneNode(b)?.quaternion.toArray() ?? []
@@ -4692,7 +4703,7 @@ export class IkManager {
   }
 
   /**
-   * 触る脚だけでは届かない、反対の脚への足の目標を、両脚をまとめて解く(ik-foot-on-leg.js)。1 回の呼び出しで初期値を 1 つ進める
+   * 触る脚だけでは届かない、反対の脚への足の目標を、両脚をまとめて解く(ik-foot-on-body.js)。1 回の呼び出しで初期値を 1 つ進める
    * @param {{solved: object, before: object}} [fallback] 今の解き方でも近くまでは届いたとき。解けなければ、その姿勢(solved)にする
    * @returns {boolean|null} 解いている途中は true、解けたら(fallback の姿勢にしたときも)false、解けなければ null
    */
@@ -4701,14 +4712,23 @@ export class IkManager {
       vrm.humanoid.update();
       vrm.scene.updateMatrixWorld(true);
       this._followAnchor(e);
+      const limb = !!limbPart(chain, e.part);
       const c = prepare(vrm, [{ chain, part: e.part }])?.chains[0];
       if (!c || !e.normal) return null;
+      const hips = vrm.humanoid.getNormalizedBoneNode("hips");
+      const support = vrm.humanoid.getNormalizedBoneNode(
+        `${IK_CHAINS[chain].side === "left" ? "right" : "left"}Foot`,
+      );
       e.legJob = {
         key: ownKey(e),
         fallback,
-        steps: planFootOnLeg({
+        // 解き始めの腰の位置と立つ足の位置。解いている間に姿勢が動いても、ここを基準にする
+        hips: hips.position.clone(),
+        planted: support.getWorldPosition(new THREE.Vector3()),
+        steps: planFootOnBody({
           vrm,
           side: IK_CHAINS[chain].side,
+          limb,
           contact: {
             node: c.pointNode,
             local: c.palmLocal.clone(),
@@ -4726,6 +4746,7 @@ export class IkManager {
     const { done, value } = e.legJob.steps.next();
     if (!done) return true;
     const missed = e.legJob.fallback;
+    const start = e.legJob;
     e.legJob = null;
     if (!value) {
       if (!missed) return null;
@@ -4745,7 +4766,8 @@ export class IkManager {
     const support = vrm.humanoid.getNormalizedBoneNode(
       `${IK_CHAINS[chain].side === "left" ? "right" : "left"}Foot`,
     );
-    const planted = support.getWorldPosition(new THREE.Vector3());
+    const planted = start.planted.clone();
+    hips.position.copy(start.hips); // 解いた姿勢は、解き始めの腰の位置を前提にしている
     value.apply();
     vrm.humanoid.update();
     vrm.scene.updateMatrixWorld(true);
@@ -4793,6 +4815,7 @@ export class IkManager {
       !(e.blocked && e.anchor && e.blocked === ownKey(e))
     );
     if (feet.length) {
+      const entry = this._snapshot(vrm); // 足を寄せる・腰を動かす前の姿勢(両脚で解くときは、ここから始める)
       // 膝・すねで触れる脚は、体についた目標に追従し、接触の点が要る。足を置く(足裏・かかと・つま先)のとは別に扱う
       for (const [chain, e] of feet) {
         if (!limbPart(chain, e.part)) continue;
@@ -4881,8 +4904,11 @@ export class IkManager {
         this._restoreSnapshot(vrm, before);
         // 反対の脚に付ける足は、あきらめる前に、両脚をまとめて解く(ドラッグ中は、離してから)
         if (alone && bad.some(([c]) => c === alone[0])) {
-          vrm.scene.updateMatrixWorld(true);
-          if (alone[1] === this._following) return true;
+          if (alone[1] === this._following) {
+            this._restoreSnapshot(vrm, entry);
+            return true;
+          }
+          this._restoreSnapshot(vrm, entry);
           if (this._planLeg(vrm, ...alone)) return true;
         }
         for (const [, e] of bad) if (e.anchor) e.blocked = ownKey(e);
@@ -4891,15 +4917,29 @@ export class IkManager {
         alone &&
         getEndPoint(vrm, alone[0], alone[1].part).position.distanceTo(
             alone[1].target,
-          ) > LEG_MISSED * bodyScale(vrm)
+          ) >
+          (LEG_MISSED + (limbPart(alone[0], alone[1].part) ? LEG_LIMB : 0)) *
+            bodyScale(vrm)
       ) {
         if (alone[1] === this._following) return true;
         const solved = this._snapshot(vrm);
-        this._restoreSnapshot(vrm, before);
+        // 解けなくても、近くまで届いていれば、その姿勢を残す。遠いままなら、残さない
+        const near = getEndPoint(vrm, alone[0], alone[1].part).position
+          .distanceTo(alone[1].target) <=
+          (LEG_NEAR + (limbPart(alone[0], alone[1].part) ? LEG_LIMB : 0)) *
+            bodyScale(vrm);
+        this._restoreSnapshot(vrm, entry);
         vrm.scene.updateMatrixWorld(true);
-        const pending = this._planLeg(vrm, ...alone, { solved, before });
+        const pending = this._planLeg(
+          vrm,
+          ...alone,
+          near ? { solved, before: entry } : undefined,
+        );
         if (pending) return true;
-        if (pending === null) this._restoreSnapshot(vrm, solved);
+        if (pending === null) {
+          if (near) this._restoreSnapshot(vrm, solved);
+          else alone[1].blocked = ownKey(alone[1]);
+        }
         vrm.scene.updateMatrixWorld(true);
       }
     }
