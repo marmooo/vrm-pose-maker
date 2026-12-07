@@ -354,23 +354,6 @@
             <div class="small fw-bold text-secondary"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#bounding-box-circles"/></svg>衝突</div>
           </div>
           <div class="flex-grow-1 overflow-auto p-2">
-            <div class="mb-2" title="選んだ部位の揺れ物にだけ、服の表面に沿った小さな球を敷き詰めて、服にめり込みにくくします。髪の突き抜け軽減より軽く、それが 0 のときに効きます。">
-              <div class="small mb-1">厳密な当たり判定</div>
-              <div class="form-check form-check-inline form-switch">
-                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-hair">
-                <label class="form-check-label small" for="physics-strict-hair">髪</label>
-              </div>
-              <div class="form-check form-check-inline form-switch">
-                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-skirt">
-                <label class="form-check-label small" for="physics-strict-skirt">スカート</label>
-              </div>
-              <div class="form-check form-check-inline form-switch">
-                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-other">
-                <label class="form-check-label small" for="physics-strict-other">その他</label>
-              </div>
-              <div class="small text-secondary mt-1">「その他」をオンにすると、体の突き抜けを抑えます。</div>
-            </div>
-            <hr class="border-secondary">
             <div class="form-check form-switch mb-3" title="体のどこか(立っていれば足裏、座っていればお尻、寝ていれば背中など)が床(y=0)にめり込むときだけ、その分モデルを持ち上げます。空中に浮いている分には何もしません。ポーズを戻して不要になれば持ち上げも自動で戻ります。髪やスカートなど揺れ物は数えません。">
               <input class="form-check-input" type="checkbox" role="switch" id="collision-ground">
               <label class="form-check-label small" for="collision-ground">地面にめり込まない</label>
@@ -568,7 +551,7 @@
               <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" data-ik-place="body" data-label-active="指定中…" title="触れる先(椅子・箱・壁・床など)をクリックして決めます">② 目標を指定</button>
             </div>
             <hr class="border-secondary">
-            <div class="small fw-bold text-secondary mb-2">揺れ物の突き抜け軽減</div>
+            <div class="small fw-bold text-secondary mb-2" title="髪・スカートなど、揺れ物の設定です。IK には影響しません。">揺れ物の衝突</div>
             <div class="mb-1">
               <div class="d-flex justify-content-between small text-secondary" title="スカートの布を、脚・お尻・手の外へ押し出して、太ももが突き出して見えるのを減らします(スカートのように腰から下がる布だけが対象。肌に密着した服は動きません)。0 で無効(既定)。スカートが脚で切れて見えるときに上げてください。上げすぎると不自然に膨らみます">
                 <label for="physics-collision">スカートの突き抜け軽減</label>
@@ -583,7 +566,21 @@
               </div>
               <input type="range" class="form-range" id="physics-hair-collision" min="0" max="1.5" step="0.05" value="0">
             </div>
-            <hr class="border-secondary">
+            <div class="mb-2" title="髪・スカート・その他の揺れ物の衝突を、より厳密にします。選んだ部位の揺れ物にだけ、服の表面に沿った小さな球を敷き詰めて、服にめり込みにくくします。IK には影響しません。突き抜け軽減のスライダーより軽く、それが 0 のときにも効きます。">
+              <div class="small mb-1">揺れ物の衝突の厳密化</div>
+              <div class="form-check form-check-inline form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-hair">
+                <label class="form-check-label small" for="physics-strict-hair">髪</label>
+              </div>
+              <div class="form-check form-check-inline form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-skirt">
+                <label class="form-check-label small" for="physics-strict-skirt">スカート</label>
+              </div>
+              <div class="form-check form-check-inline form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="physics-strict-other">
+                <label class="form-check-label small" for="physics-strict-other">その他</label>
+              </div>
+            </div>
             <button type="button" id="btn-settle-physics" class="btn btn-sm btn-outline-body w-100 mb-2" title="今のポーズで、揺れ物を数秒かけて落ち着かせます(ポーズを大きく変えたあと、撮影の前に使います)">揺れ物を落ち着かせる</button>
           </div>
         </div>
