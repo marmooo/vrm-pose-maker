@@ -248,7 +248,7 @@ export class LightPanel {
     randomBtn.type = "button";
     randomBtn.className = "btn btn-sm btn-outline-body";
     randomBtn.innerHTML =
-      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#shuffle"/></svg>';
+      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#shuffle"/></svg>';
     randomBtn.title = tr("light.012");
     randomBtn.addEventListener("click", () => this._randomize(id));
 
@@ -256,7 +256,7 @@ export class LightPanel {
     removeBtn.type = "button";
     removeBtn.className = "btn btn-sm btn-outline-danger";
     removeBtn.innerHTML =
-      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#trash"/></svg>';
+      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#trash"/></svg>';
     removeBtn.title = tr("light.013");
     removeBtn.addEventListener("click", () => {
       this._scene.removeLight(id);

@@ -13,7 +13,7 @@ function createResetButton(onClick, title = tr("ctl.001")) {
   btn.type = "button";
   btn.className = "btn btn-sm btn-outline-secondary control-reset-btn";
   btn.innerHTML =
-    '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>';
+    '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>';
   btn.title = title;
   btn.addEventListener("click", onClick);
   return btn;

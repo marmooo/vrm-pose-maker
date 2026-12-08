@@ -111,7 +111,7 @@
       </a>
       <div class="d-flex align-items-center gap-2">
         <button id="btn-load-vrm" class="btn btn-outline-body btn-sm">
-          <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#folder2-open"/></svg>VRM 読込
+          <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#folder2-open"/></svg>VRM 読込
         </button>
         <input type="file" id="input-vrm" accept=".vrm" multiple class="d-none" />
         <select id="lang" class="form-select form-select-sm w-auto" title="Language" aria-label="Language" onchange="changeLang()">
@@ -119,7 +119,7 @@
           <option value="en">English</option>
         </select>
         <button id="btn-theme-toggle" type="button" class="btn btn-outline-body btn-sm" onclick="toggleDarkMode()" title="ダークモード / ライトモードを切り替え" aria-label="ダークモード切り替え">
-          <svg class="theme-icon-dark" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#sun-fill"/></svg><svg class="theme-icon-light" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#moon-stars-fill"/></svg>
+          <svg class="theme-icon-dark" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#sun-fill"/></svg><svg class="theme-icon-light" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#moon-stars-fill"/></svg>
         </button>
       </div>
     </nav>
@@ -131,11 +131,11 @@
       <div id="panel-left" class="bg-body border-end border-secondary d-flex flex-column" style="width:220px; min-width:180px;">
         <div class="p-2 border-bottom border-secondary d-flex align-items-center justify-content-between">
           <span class="small fw-bold text-secondary">
-            <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#diagram-3"/></svg>ボーン一覧
+            <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#diagram-3"/></svg>ボーン一覧
           </span>
           <span class="bone-tools">
-            <button type="button" class="bone-tool-btn" id="bone-all-random" title="全ボーンを可動域の範囲内でランダムなポーズにする" aria-label="全ボーンを可動域の範囲内でランダムなポーズにする"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#shuffle"/></svg></button>
-            <button type="button" class="bone-tool-btn" id="bone-all-reset" title="全ボーンを初期状態に戻す" aria-label="全ボーンを初期状態に戻す"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg></button>
+            <button type="button" class="bone-tool-btn" id="bone-all-random" title="全ボーンを可動域の範囲内でランダムなポーズにする" aria-label="全ボーンを可動域の範囲内でランダムなポーズにする"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#shuffle"/></svg></button>
+            <button type="button" class="bone-tool-btn" id="bone-all-reset" title="全ボーンを初期状態に戻す" aria-label="全ボーンを初期状態に戻す"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg></button>
           </span>
         </div>
         <div id="bone-list-container" class="flex-grow-1 overflow-auto p-1">
@@ -147,7 +147,7 @@
       <div id="canvas-wrapper" class="flex-grow-1 d-flex flex-column position-relative">
         <!-- Drag & drop overlay -->
         <div id="drop-overlay" class="d-none" aria-hidden="true">
-          <div class="drop-overlay-box"><svg class="me-2" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#box-arrow-in-down"/></svg>ここにドロップ<div class="small mt-1">.vrm(モデル追加) / .glb・.fbx・.vrma(ポーズ) / .vrmposer.json(プロジェクト) / 画像・動画(背景)</div></div>
+          <div class="drop-overlay-box"><svg class="me-2" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#box-arrow-in-down"/></svg>ここにドロップ<div class="small mt-1">.vrm(モデル追加) / .glb・.fbx・.vrma(ポーズ) / .vrmposer.json(プロジェクト) / 画像・動画(背景)</div></div>
         </div>
 
         <!-- Loading overlay -->
@@ -182,31 +182,31 @@
           <div class="btn-group btn-group-sm w-100" role="group" aria-label="右パネル切替">
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-object" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-object" title="オブジェクト">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#people"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#people"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-bone" autocomplete="off" checked>
             <label class="btn btn-outline-primary" for="tab-bone" title="ボーン">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#person-walking"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#person-walking"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-model" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-model" title="ポーズ">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#person-arms-up"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#person-arms-up"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-expression" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-expression" title="表情">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#emoji-smile"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#emoji-smile"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-material" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-material" title="マテリアル">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#palette2"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#palette2"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-collision" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-collision" title="衝突">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#bounding-box-circles"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#bounding-box-circles"/></svg>
             </label>
             <input type="radio" class="btn-check" name="right-panel-tab" id="tab-scene" autocomplete="off">
             <label class="btn btn-outline-primary" for="tab-scene" title="環境">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#image"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#image"/></svg>
             </label>
           </div>
         </div>
@@ -214,13 +214,13 @@
         <!-- モデル・ポーズ タブ -->
         <div id="panel-tab-model" class="d-none flex-column flex-grow-1 overflow-hidden">
           <div class="p-2 border-bottom border-secondary d-flex align-items-center justify-content-between">
-            <div class="small fw-bold text-secondary"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#person-arms-up"/></svg>ポーズ</div>
+            <div class="small fw-bold text-secondary"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#person-arms-up"/></svg>ポーズ</div>
             <div class="d-flex gap-1">
               <button type="button" id="btn-random-animation" class="btn btn-sm btn-outline-secondary" disabled title="ランダムポーズ再生" aria-label="ランダムポーズ再生">
-                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#shuffle"/></svg>
+                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#shuffle"/></svg>
               </button>
               <button type="button" id="btn-reset-pose" class="btn btn-sm btn-outline-secondary" disabled title="ポーズをリセット" aria-label="ポーズをリセット">
-                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>
+                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>
               </button>
             </div>
           </div>
@@ -228,10 +228,10 @@
             <div class="small text-secondary mb-1">選択中のモデルのポーズ</div>
             <div class="d-grid gap-2">
               <select id="select-random-animation" class="form-select form-select-sm" disabled title="ランダム再生の対象一覧です。再生中のポーズが選択されます。選び直すとそのポーズに切り替わります"><option value="">(ポーズ一覧を読み込み中…)</option></select>
-              <button id="btn-load-pose" class="btn btn-sm btn-outline-warning" disabled title="GLB / FBX / VRMA を読み込みます。人型のアニメーションは選択中のモデルに適用し、それ以外はオブジェクトとして追加します"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#upload"/></svg>ポーズ読込</button>
-              <button id="btn-save-vrma" class="btn btn-sm btn-outline-warning" disabled title="現在のポーズを .vrma で保存します"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#download"/></svg>ポーズ保存</button>
-              <button id="btn-copy-pose" class="btn btn-sm btn-outline-warning" disabled><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#clipboard"/></svg>ポーズをクリップボードにコピー</button>
-              <button id="btn-paste-pose" class="btn btn-sm btn-outline-warning" disabled><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#clipboard-check"/></svg>ポーズをクリップボードから貼付</button>
+              <button id="btn-load-pose" class="btn btn-sm btn-outline-warning" disabled title="GLB / FBX / VRMA を読み込みます。人型のアニメーションは選択中のモデルに適用し、それ以外はオブジェクトとして追加します"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#upload"/></svg>ポーズ読込</button>
+              <button id="btn-save-vrma" class="btn btn-sm btn-outline-warning" disabled title="現在のポーズを .vrma で保存します"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#download"/></svg>ポーズ保存</button>
+              <button id="btn-copy-pose" class="btn btn-sm btn-outline-warning" disabled><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#clipboard"/></svg>ポーズをクリップボードにコピー</button>
+              <button id="btn-paste-pose" class="btn btn-sm btn-outline-warning" disabled><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#clipboard-check"/></svg>ポーズをクリップボードから貼付</button>
             </div>
             <input type="file" id="input-pose" accept=".glb,.fbx,.vrma" class="d-none" />
           </div>
@@ -240,15 +240,15 @@
         <div class="p-2 border-bottom border-secondary" id="selection-bar">
           <div id="selection-label" class="small text-secondary mb-1 text-truncate"></div>
           <div class="d-flex align-items-center justify-content-center gap-1">
-            <button type="button" id="selection-prev" class="btn btn-sm btn-outline-secondary px-1" title="前のモデル・オブジェクトを選択" aria-label="前のモデル・オブジェクトを選択"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#chevron-left"/></svg></button>
+            <button type="button" id="selection-prev" class="btn btn-sm btn-outline-secondary px-1" title="前のモデル・オブジェクトを選択" aria-label="前のモデル・オブジェクトを選択"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#chevron-left"/></svg></button>
             <div class="selection-chip">
               <button type="button" id="selection-face" class="selection-face" role="img"></button>
               <span id="selection-count" class="selection-count"></span>
-              <button type="button" id="selection-remove" class="selection-remove" title="選択中のものをシーンから削除" aria-label="選択中のものをシーンから削除"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#x"/></svg></button>
+              <button type="button" id="selection-remove" class="selection-remove" title="選択中のものをシーンから削除" aria-label="選択中のものをシーンから削除"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#x"/></svg></button>
             </div>
-            <button type="button" id="selection-next" class="btn btn-sm btn-outline-secondary px-1" title="次のモデル・オブジェクトを選択" aria-label="次のモデル・オブジェクトを選択"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#chevron-right"/></svg></button>
+            <button type="button" id="selection-next" class="btn btn-sm btn-outline-secondary px-1" title="次のモデル・オブジェクトを選択" aria-label="次のモデル・オブジェクトを選択"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#chevron-right"/></svg></button>
             <div class="dropdown ms-1">
-              <button type="button" id="selection-add" class="btn btn-sm btn-outline-body px-2" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="追加" aria-label="追加"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#plus-lg"/></svg></button>
+              <button type="button" id="selection-add" class="btn btn-sm btn-outline-body px-2" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="追加" aria-label="追加"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#plus-lg"/></svg></button>
               <ul class="dropdown-menu dropdown-menu-end">
                 <li><button type="button" id="btn-model-add" class="dropdown-item small">VRM を追加</button></li>
                 <li><button type="button" id="btn-object-add" class="dropdown-item small" title="GLB / FBX を、アニメーションかどうかの判定をせずにオブジェクト(小物・セットなど)として追加します">オブジェクトを追加</button></li>
@@ -268,24 +268,24 @@
         <div class="p-2 border-bottom border-secondary">
           <div class="d-flex align-items-center justify-content-between">
             <span class="small fw-bold text-secondary">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#sliders"/></svg>ボーン回転
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#sliders"/></svg>ボーン回転
             </span>
             <button type="button" class="btn btn-sm btn-link text-secondary p-0"
                     data-bs-toggle="collapse" data-bs-target="#bone-controls-help"
                     aria-expanded="false" aria-controls="bone-controls-help"
                     title="操作方法を表示">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#question-circle"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#question-circle"/></svg>
             </button>
           </div>
 
           <div class="btn-group btn-group-sm w-100 mt-2" role="group" aria-label="操作方式">
             <input type="radio" class="btn-check" name="manip-mode" id="manip-mode-sphere" autocomplete="off" checked>
             <label class="btn btn-outline-primary" for="manip-mode-sphere">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#circle"/></svg>球
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#circle"/></svg>球
             </label>
             <input type="radio" class="btn-check" name="manip-mode" id="manip-mode-gizmo" autocomplete="off">
             <label class="btn btn-outline-primary" for="manip-mode-gizmo">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#bounding-box-circles"/></svg>ギズモ
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#bounding-box-circles"/></svg>ギズモ
             </label>
           </div>
 
@@ -296,7 +296,7 @@
 
           <div class="collapse mt-2" id="bone-controls-help">
             <div id="bone-controls-help-body" class="small bone-help-scroll">
-              <div class="fw-bold text-body mb-1"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#mouse"/></svg>PC（マウス）</div>
+              <div class="fw-bold text-body mb-1"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#mouse"/></svg>PC（マウス）</div>
               <ul class="mb-2 ps-3">
                 <li>モデルを左ドラッグ（球外/ギズモ外）：モデルの位置を移動</li>
                 <li>左ドラッグ（モデル・球・ギズモの外）：カメラ回転</li>
@@ -307,7 +307,7 @@
                 <li>左クリック（中心の黄色い点）：操作対象トグル</li>
                 <li>左押しっぱなし（別のアバター上）：そのアバターを選択（押したままドラッグで移動）</li>
               </ul>
-              <div class="fw-bold text-body mb-1"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#tablet"/></svg>タブレット（タッチ）</div>
+              <div class="fw-bold text-body mb-1"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#tablet"/></svg>タブレット（タッチ）</div>
               <ul class="mb-0 ps-3">
                 <li>1本指ドラッグ（モデル上）：モデルの位置を移動</li>
                 <li>1本指ドラッグ（モデル・球・ギズモの外）：カメラ回転</li>
@@ -332,14 +332,14 @@
         <div id="panel-tab-expression" class="d-none flex-column flex-grow-1 overflow-hidden">
           <div class="p-2 border-bottom border-secondary d-flex align-items-center justify-content-between">
             <span class="small fw-bold text-secondary">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#emoji-smile"/></svg>表情
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#emoji-smile"/></svg>表情
             </span>
             <div class="d-flex gap-1">
             <button type="button" id="btn-random-expressions" class="btn btn-sm btn-outline-secondary" title="表情をランダムにする">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#shuffle"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#shuffle"/></svg>
             </button>
             <button type="button" id="btn-reset-expressions" class="btn btn-sm btn-outline-secondary" title="すべての表情をリセット">
-              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>
+              <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>
             </button>
             </div>
           </div>
@@ -351,7 +351,7 @@
         <!-- 衝突 タブ -->
         <div id="panel-tab-collision" class="d-none flex-column flex-grow-1 overflow-hidden">
           <div class="p-2 border-bottom border-secondary">
-            <div class="small fw-bold text-secondary"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#bounding-box-circles"/></svg>衝突</div>
+            <div class="small fw-bold text-secondary"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#bounding-box-circles"/></svg>衝突</div>
           </div>
           <div class="flex-grow-1 overflow-auto p-2">
             <div class="form-check form-switch mb-3" title="体のどこか(立っていれば足裏、座っていればお尻、寝ていれば背中など)が床(y=0)にめり込むときだけ、その分モデルを持ち上げます。空中に浮いている分には何もしません。ポーズを戻して不要になれば持ち上げも自動で戻ります。髪やスカートなど揺れ物は数えません。">
@@ -589,7 +589,7 @@
         <div id="panel-tab-scene" class="d-none flex-column flex-grow-1 overflow-hidden">
           <div class="p-2 border-bottom border-secondary">
             <span class="small fw-bold text-secondary">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#image"/></svg>環境
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#image"/></svg>環境
             </span>
           </div>
           <div class="flex-grow-1 overflow-auto p-2">
@@ -598,7 +598,7 @@
               <div class="d-flex gap-2">
                 <input type="color" id="bg-color" class="form-control form-control-color flex-grow-1" value="#1a1a2e" title="背景色">
                 <button type="button" id="btn-reset-bg-color" class="btn btn-outline-secondary" title="背景色を既定の色に戻す" aria-label="背景色を既定の色に戻す">
-                  <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>
+                  <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>
                 </button>
               </div>
             </div>
@@ -606,7 +606,7 @@
               <label class="form-label small text-secondary mb-1" for="bg-image">背景画像・動画</label>
               <input type="file" id="bg-image" class="form-control form-control-sm" accept="image/*,video/*">
               <button type="button" id="btn-clear-bg-image" class="btn btn-sm btn-outline-secondary w-100 mt-1">
-                <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#x-circle"/></svg>画像・動画を消してカラーに戻す
+                <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#x-circle"/></svg>画像・動画を消してカラーに戻す
               </button>
             </div>
             <div class="form-check form-switch mb-3">
@@ -614,7 +614,7 @@
               <label class="form-check-label small" for="toggle-grid">床グリッドを表示</label>
             </div>
             <hr class="border-secondary">
-            <div class="small fw-bold text-secondary mb-2" title="髪・服・アクセサリなど、モデルに設定された揺れ物(SpringBone)を重力や風で動かします。モデルは重力が設定されていないことが多く、体を傾けたり脚を上げたりしても、そのままでは下へたれません"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#sliders"/></svg>物理（揺れ物）</div>
+            <div class="small fw-bold text-secondary mb-2" title="髪・服・アクセサリなど、モデルに設定された揺れ物(SpringBone)を重力や風で動かします。モデルは重力が設定されていないことが多く、体を傾けたり脚を上げたりしても、そのままでは下へたれません"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#sliders"/></svg>物理（揺れ物）</div>
             <div class="form-check form-switch mb-2">
               <input class="form-check-input" type="checkbox" role="switch" id="toggle-physics" checked>
               <label class="form-check-label small" for="toggle-physics">揺れ物の物理を有効にする</label>
@@ -624,7 +624,7 @@
                 <label for="physics-gravity">重力</label>
                 <span id="physics-gravity-value" class="ms-auto me-1">0.50</span>
                 <button type="button" id="btn-reset-gravity" class="btn btn-sm btn-outline-secondary py-0 px-1" title="重力をリセット" aria-label="重力をリセット">
-                  <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>
+                  <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>
                 </button>
               </div>
               <input type="range" class="form-range" id="physics-gravity" min="0" max="2" step="0.05" value="0.5">
@@ -632,7 +632,7 @@
             <div class="d-flex justify-content-between align-items-center small text-secondary mt-3 mb-1" title="髪や服が風になびきます。向きは正面から見たワールド座標で、右・上・手前(正面側)が + です">
               <span>風(吹いていく向き)</span>
               <button type="button" id="btn-reset-wind" class="btn btn-sm btn-outline-secondary py-0 px-1" title="風をリセット" aria-label="風をリセット">
-                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>
+                <svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>
               </button>
             </div>
             <div class="mb-1">
@@ -664,7 +664,7 @@
               <input type="range" class="form-range" id="wind-gust" min="0" max="1" step="0.05" value="0.5">
             </div>
             <hr class="border-secondary">
-            <div class="small fw-bold text-secondary mb-2"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#lightbulb"/></svg>ライト</div>
+            <div class="small fw-bold text-secondary mb-2"><svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#lightbulb"/></svg>ライト</div>
             <div id="light-controls"></div>
           </div>
         </div>
@@ -673,7 +673,7 @@
         <div id="panel-tab-material" class="d-none flex-column flex-grow-1 overflow-hidden">
           <div class="p-2 border-bottom border-secondary">
             <span class="small fw-bold text-secondary">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#palette2"/></svg>マテリアル
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#palette2"/></svg>マテリアル
             </span>
             <select id="material-select" class="form-select form-select-sm mt-2" disabled></select>
           </div>
@@ -688,15 +688,15 @@
     <!-- Footer: Action Buttons -->
     <div id="footer" class="bg-body-tertiary border-top border-secondary px-3 py-2 flex-shrink-0 d-flex flex-wrap gap-2 align-items-center">
       <button id="btn-load-project" class="btn btn-outline-primary btn-sm">
-        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#upload"/></svg>プロジェクト読込
+        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#upload"/></svg>プロジェクト読込
       </button>
       <button id="btn-save-project" class="btn btn-outline-primary btn-sm" disabled>
-        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#download"/></svg>プロジェクト保存
+        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#download"/></svg>プロジェクト保存
       </button>
       <input type="file" id="input-project" accept=".json,.vrmposer.json" class="d-none" />
       <div class="vr mx-1"></div>
       <button id="btn-screenshot" class="btn btn-outline-body btn-sm" disabled>
-        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#camera"/></svg>スクリーンショット
+        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#camera"/></svg>スクリーンショット
       </button>
       <select id="screenshot-scale" class="form-select form-select-sm w-auto" title="スクリーンショットの倍率(現在の表示サイズに対する倍率。ブラウザ/GPUの上限を超える場合は自動で下げます)" aria-label="スクリーンショットの倍率">
         <option value="1" selected>×1</option>
@@ -710,10 +710,10 @@
       </div>
       <div class="vr mx-1"></div>
       <button id="btn-capture-portrait" class="btn btn-outline-body btn-sm" disabled title="編集中のモデルを、現在のポーズと表情のまま、腰から上の構図で撮影し、背景透過の PNG(600×800)で保存します。ファイル名: モデル名_portrait.png">
-        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#person-circle"/></svg>半身撮影
+        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#person-circle"/></svg>半身撮影
       </button>
       <button id="btn-capture-full-body" class="btn btn-outline-body btn-sm" disabled title="編集中のモデルを、現在のポーズと表情のまま、全身が収まる構図で撮影し、背景透過の PNG(600×800)で保存します。ファイル名: モデル名_full_body.png">
-        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#person-arms-up"/></svg>全身撮影
+        <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#person-arms-up"/></svg>全身撮影
       </button>
     </div>
 
@@ -746,7 +746,7 @@
           </div>
           <div class="modal-footer">
             <button type="button" id="model-picker-device" class="btn btn-outline-body btn-sm me-auto">
-              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#folder2-open"/></svg>この端末のファイルから選ぶ…
+              <svg class="me-1" width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#folder2-open"/></svg>この端末のファイルから選ぶ…
             </button>
             <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">閉じる</button>
             <button type="button" id="model-picker-load" class="btn btn-primary btn-sm" disabled>このモデルを読み込む</button>
@@ -784,8 +784,8 @@
       "app.027": "[vrm-pose-app] 対応づけられなかったボーン: {0}",
       "app.028": "{0}: VRMに対応するボーンを十分に見つけられませんでした(未対応のボーン名の例: {1})",
       "app.029": "{0}: VRMに対応するボーンを十分に見つけられませんでした",
-      "app.030": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#pause-fill\"/></svg>アニメーションを一時停止",
-      "app.031": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#play-fill\"/></svg>アニメーションを再生",
+      "app.030": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#pause-fill\"/></svg>アニメーションを一時停止",
+      "app.031": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#play-fill\"/></svg>アニメーションを再生",
       "app.032": "アニメーション一覧の取得に失敗しました",
       "app.033": "ポーズを選択…",
       "app.034": "{0} を取得できませんでした",
@@ -793,8 +793,8 @@
       "app.036": "アニメーション一覧が空です。animations フォルダに .fbx / .glb / .vrma を置いて list.txt を作成してください",
       "app.037": "{0} を読み込めませんでした。ランダム再生を続けます",
       "app.038": "ランダムポーズ再生に失敗しました",
-      "app.039": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#pause-fill\"/></svg>",
-      "app.040": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#shuffle\"/></svg>",
+      "app.039": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#pause-fill\"/></svg>",
+      "app.040": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#shuffle\"/></svg>",
       "app.039-title": "ランダムポーズ再生を一時停止",
       "app.040-title": "ランダムポーズ再生",
       "app.041": "<div class=\"text-secondary small p-2\">VRM を読み込んでください</div>",
@@ -904,13 +904,13 @@
       "ui.078": "視線: 左",
       "ui.079": "視線: 右",
       "ui.080": "<div class=\"text-secondary small p-2\">ボーンを選択してください</div>",
-      "ui.081": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise\"/></svg> リセット",
+      "ui.081": "<svg width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#arrow-counterclockwise\"/></svg> リセット",
       "ui.082": "このボーンの回転・位置をリセット",
-      "ui.083": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#symmetry-vertical\"/></svg>「{0}」側へミラー",
+      "ui.083": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#symmetry-vertical\"/></svg>「{0}」側へミラー",
       "ui.084": "このボーンと、その子孫（腕なら手・指まで）のポーズを反対側へコピーします。",
-      "ui.085": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-up-circle\"/></svg>親ボーンへ（{0}）",
+      "ui.085": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#arrow-up-circle\"/></svg>親ボーンへ（{0}）",
       "ui.086": "このボーンより根本側（親）に選択そのものを切り替えます（球の位置も移動します）。「操作対象トグル」（球の中心をクリック）とは別の機能です。",
-      "ui.087": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#info-circle\"/></svg>これが一番根本のボーンです",
+      "ui.087": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#info-circle\"/></svg>これが一番根本のボーンです",
       "ui.088": "{0} 軸だけをリセット",
       "ui.089": "<div class=\"text-secondary small p-2\">このVRMには表情（Expression）がありません</div>",
       "ui.090": "この表情を0に戻す",
@@ -1015,9 +1015,9 @@
       "light.004": "ポイントライト (Point)",
       "light.005": "スポットライト (Spot)",
       "light.006": "ライトがありません。上のボタンから追加してください。",
-      "light.007": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#arrows-move\"/></svg>ビューでライト位置を編集",
+      "light.007": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#arrows-move\"/></svg>ビューでライト位置を編集",
       "light.008": "ONにすると3D画面上に各ライトの位置を示す球が表示されます。ドラッグで平行移動、Shift+ドラッグで奥行き方向に移動できます（クリックのみならそのライトを選択します）。平行光源は向いている先まで線で表示されます。",
-      "light.009": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons/bootstrap-icons.svg#plus-lg\"/></svg>追加",
+      "light.009": "<svg class=\"me-1\" width=\"1em\" height=\"1em\" fill=\"currentColor\" aria-hidden=\"true\"><use href=\"/vrm-pose-maker/icons.svg#plus-lg\"/></svg>追加",
       "light.010": "このライトを消灯",
       "light.011": "このライトを点灯",
       "light.012": "このライトの設定をランダム化する",

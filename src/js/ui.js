@@ -179,7 +179,7 @@ export class UIManager {
       return row;
     };
     const ICON = (id) =>
-      `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#${id}"/></svg>`;
+      `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#${id}"/></svg>`;
     // 部位まとめて操作するボタン組(ランダム / リセット)
     const createTools = (names, label, randomOptions) => {
       const tools = document.createElement("span");
@@ -563,7 +563,7 @@ export class UIManager {
     axisResetBtn.type = "button";
     axisResetBtn.className = "btn btn-sm btn-outline-secondary axis-reset-btn";
     axisResetBtn.innerHTML =
-      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>';
+      '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>';
     axisResetBtn.title = tr("ui.088", axis.toUpperCase());
     axisResetBtn.addEventListener("click", () => {
       this._callbacks.onAxisReset(boneName, axis);
@@ -678,7 +678,7 @@ export class UIManager {
       resetBtn.type = "button";
       resetBtn.className = "btn btn-sm btn-outline-secondary";
       resetBtn.innerHTML =
-        '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#arrow-counterclockwise"/></svg>';
+        '<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#arrow-counterclockwise"/></svg>';
       resetBtn.title = tr("ui.090");
 
       labelRow.appendChild(nameLabel);

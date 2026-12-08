@@ -23,7 +23,7 @@ const HIGHLIGHT_COLOR = 0x4dabf7;
 // 拡大率の範囲(パネルのスライダーと同じ)
 const SCALE_MIN = 0.1;
 const SCALE_MAX = 5;
-const ICON_SPRITE = "/vrm-pose-maker/icons/bootstrap-icons.svg";
+const ICON_SPRITE = "/vrm-pose-maker/icons.svg";
 
 export class SceneObjects {
   /**

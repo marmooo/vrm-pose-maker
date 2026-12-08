@@ -350,7 +350,7 @@ export class ModelPicker {
     const use = document.createElementNS(ns, "use");
     use.setAttribute(
       "href",
-      "/vrm-pose-maker/icons/bootstrap-icons.svg#person-circle",
+      "/vrm-pose-maker/icons.svg#person-circle",
     );
     svg.append(use);
     return svg;

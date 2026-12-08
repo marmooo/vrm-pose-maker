@@ -1433,7 +1433,7 @@ class App {
     face.style.backgroundImage = thumbnail ? `url(${thumbnail})` : "";
     face.innerHTML = thumbnail
       ? ""
-      : `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons/bootstrap-icons.svg#${
+      : `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true"><use href="/vrm-pose-maker/icons.svg#${
         current?.kind === "object" ? "box" : "person-circle"
       }"/></svg>`;
     face.title = current?.name ?? "";
