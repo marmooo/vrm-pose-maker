@@ -60,6 +60,22 @@ const HAIR_SEGMENTS = [
   ["chest", ["upperChest", "neck"], 0.5],
   ["upperChest", "neck", 0.5],
 ];
+// 掴んだ手が避ける体の部位(形は HAIR_SEGMENTS と同じ)
+const GRAB_SEGMENTS = [
+  ["hips", "pelvis", 0.5],
+  ["spine", "chest", 0.5],
+  ["chest", ["upperChest", "neck"], 0.5],
+  ["upperChest", "neck", 0.5],
+  ["neck", "head"],
+  ["leftUpperLeg", "leftLowerLeg"],
+  ["leftLowerLeg", "leftFoot"],
+  ["rightUpperLeg", "rightLowerLeg"],
+  ["rightLowerLeg", "rightFoot"],
+  ["leftUpperArm", "leftLowerArm"],
+  ["rightUpperArm", "rightLowerArm"],
+  ["leftLowerArm", "leftHand"],
+  ["rightLowerArm", "rightHand"],
+];
 // 最も近い(親をたどって最初に出会う)ヒューマノイドのボーンがこれなら、髪の揺れ物とみなす
 const HAIR_ROOTS = ["head", "neck"];
 // 厳密な当たり判定(strict): モデルが元から持つ体の当たり判定(首・胸・腕・脚の球)は、服(袖や肩・スカートの膨らみ)より
@@ -490,6 +506,7 @@ export class SceneManager {
   captureFaceThumbnail(vrm, size = 128) {
     this._clearSelectionPulses();
     this.sceneObjects?.hideHelper();
+    this.grab?.hideHandles();
     if (!vrm) return null;
     const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
     if (!headNode) return null;
@@ -547,6 +564,7 @@ export class SceneManager {
   captureObjectThumbnail(root, size = 128) {
     this._clearSelectionPulses();
     this.sceneObjects?.hideHelper();
+    this.grab?.hideHandles();
     if (!root) return null;
     root.updateWorldMatrix(true, true);
     const box = new THREE.Box3().setFromObject(root);
@@ -659,6 +677,7 @@ export class SceneManager {
   captureFramed(vrm, mode, width = 600, height = 800) {
     this._clearSelectionPulses();
     this.sceneObjects?.hideHelper();
+    this.grab?.hideHandles();
     if (!vrm) return null;
 
     // 現在のポーズでの最新の形状から範囲を求める。precise=true にしないと、スキンメッシュは
@@ -1926,6 +1945,34 @@ void main()`,
   }
 
   /**
+   * 掴んだ手や毛束が通り抜けないようにする、今の姿勢の体のカプセル(ワールド座標の { bone, a, b, radius })。
+   * 肌や服の面そのものは、重なった面で内と外が決まらないので、使わない。
+   */
+  bodyCapsules(vrm) {
+    const scale = new THREE.Vector3();
+    const capsules = this._measureBodyCapsules(vrm, GRAB_SEGMENTS).map((s) => ({
+      bone: s.bone,
+      a: s.bone.localToWorld(s.head.clone()),
+      b: s.bone.localToWorld(s.tail.clone()),
+      radius: s.radius * s.bone.getWorldScale(scale).x,
+    }));
+    // 頭は、先の骨が無いので、頭の骨の少し上の球にする
+    const head = vrm.humanoid.getRawBoneNode("head");
+    if (head) {
+      const k = head.getWorldScale(scale).x;
+      const center = head.getWorldPosition(new THREE.Vector3());
+      center.y += 0.07 * k;
+      capsules.push({ bone: head, a: center, b: center, radius: 0.08 * k });
+    }
+    return capsules;
+  }
+
+  /** 揺れ物の manager(物理を無効にしている間も返す)。無ければ null */
+  springManager(vrm) {
+    return this._springManagers.get(vrm) ?? vrm.springBoneManager ?? null;
+  }
+
+  /**
    * 揺れ物を、今のポーズで重力に任せて落ち着いた状態にする。
    * ポーズを大きく変えた直後は、髪や服がしばらく揺れ続けるので、すぐ撮影したいときに使う。
    * @param {number} [seconds] 落ち着かせる時間(秒)
@@ -2301,6 +2348,7 @@ void main()`,
   getScreenshot({ scale = 1, transparent = false } = {}) {
     this._clearSelectionPulses();
     this.sceneObjects?.hideHelper();
+    this.grab?.hideHandles();
     const r = this.renderer;
     const canvas = r.domElement;
     const baseW = canvas.width, baseH = canvas.height;

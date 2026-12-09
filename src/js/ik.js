@@ -15,6 +15,10 @@ import * as THREE from "three";
 import { getBoneLimit } from "./bone-limits.js";
 import { ContactIndex } from "./contact-index.js";
 import { planFootOnBody } from "./ik-foot-on-body.js";
+import { reachArm } from "./spring-grab.js";
+
+/** 腕だけで解いたとき、手のひらと目標の距離(m)がこれ以下なら、届いたとみなす */
+const ARM_ONLY_GAP = 0.05;
 
 /**
  * IK で動かせる部位。
@@ -3133,6 +3137,7 @@ export class IkManager {
       };
     }
     this._dropLegPlan(e);
+    e.armOnly = !!extra.armOnly;
     e.target.copy(position);
     e.marker.position.copy(position);
     this._setNormal(e, normal);
@@ -3214,6 +3219,7 @@ export class IkManager {
     e.fingerBase ??= limbPart(chain, e.part)
       ? this._limbBase(vrm, chain, e)
       : this._canonicalBase(vrm, e.normal);
+    e.armOnly = false; // 手のひらの向きを決めるのは、これまでの IK
     e.manualRoll = true; // 自分で回したら、自動の推定はもうしない
     e.roll = roll;
     if (e.grip) e.grip.dirty = true; // 手の向きが変わるので、握りの接触は調べ直す
@@ -3235,6 +3241,73 @@ export class IkManager {
     e.fingerBase = null;
   }
 
+  /**
+   * 手のひらを面に置く目標が、腕(と背骨の少しの傾き)で届くなら、それで解くことにする(腰や足は動かさない)。
+   * 届かない目標や、触れる部位・手のひらの回転を指定した目標は、これまでの IK で解く。
+   * 画面で目標点を置く・動かすたびに呼ぶ。
+   * @returns {boolean} 腕だけで解くなら true
+   */
+  preferArm(vrm, chain) {
+    const e = this._chains(vrm)?.[chain];
+    if (!e || e.deferred) return !!e?.armOnly;
+    e.armOnly = false;
+    const hand = chain === "leftHand" || chain === "rightHand";
+    if (!hand || !e.normal || e.manualRoll || e.part !== defaultPart(chain)) {
+      return false;
+    }
+    const side = IK_CHAINS[chain].side;
+    const nodes = ["UpperArm", "LowerArm", "Hand"].map((n) =>
+      vrm.humanoid.getNormalizedBoneNode(`${side}${n}`)
+    ).filter(Boolean);
+    const spine = vrm.humanoid.getNormalizedBoneNode("spine");
+    // 前に傾けた分は戻してから、考え直す
+    if (spine && e.spineBase) spine.quaternion.copy(e.spineBase);
+    e.spineBase = spine?.quaternion.clone() ?? null;
+    const before = nodes.map((n) => n.quaternion.clone());
+    let gap = this._reachWithArm(vrm, chain, e);
+    // 少し足りないだけなら、背骨を目標の側へ傾ける(最大 30°)
+    for (let i = 0; spine && i < 10 && gap > 0.02 && gap < 0.2; i++) {
+      this._leanTo(vrm, spine, e.target, THREE.MathUtils.degToRad(3));
+      gap = this._reachWithArm(vrm, chain, e);
+    }
+    e.armOnly = gap <= ARM_ONLY_GAP;
+    if (e.armOnly) {
+      e.anchor = null;
+      e.fingerBase = null;
+    } else {
+      nodes.forEach((n, i) => n.quaternion.copy(before[i]));
+      if (spine) spine.quaternion.copy(e.spineBase);
+      e.spineBase = null;
+      vrm.humanoid.update();
+    }
+    return e.armOnly;
+  }
+
+  /** 背骨を、上半身が point の側へ倒れる向きに angle だけ回す */
+  _leanTo(vrm, spine, point, angle) {
+    vrm.scene.updateMatrixWorld(true);
+    const up = new THREE.Vector3(0, 1, 0);
+    const toward = point.clone()
+      .sub(spine.getWorldPosition(new THREE.Vector3()));
+    const axis = up.clone().cross(toward.setY(0));
+    if (axis.lengthSq() < 1e-6) return;
+    const parent = spine.parent.getWorldQuaternion(new THREE.Quaternion());
+    const turn = new THREE.Quaternion()
+      .setFromAxisAngle(axis.normalize(), angle);
+    spine.quaternion.premultiply(
+      parent.clone().invert().multiply(turn).multiply(parent),
+    );
+  }
+
+  /** 腕だけを動かして、手のひらを目標の面に置く。戻り値は、残った距離(m) */
+  _reachWithArm(vrm, chain, e) {
+    const point = e.target.clone().addScaledVector(e.normal, -SURFACE_OFFSET);
+    return reachArm(vrm, IK_CHAINS[chain].side, point, {
+      normal: e.normal,
+      axis: null,
+    }) / vrm.scene.scale.x;
+  }
+
   /** 追随を終える(離した)。手の点を取り直し、手のひらの回転を自分で決めていなければ、いちばん無理のない向きを選ぶ */
   endFollow(vrm, chain) {
     this._following = null;
@@ -3248,6 +3321,12 @@ export class IkManager {
       if (pending) {
         this.moveTarget(vrm, chain, pending.position, pending.normal);
       }
+    }
+    // 腕だけで届くなら、向きの自動選択や仕上げ(体も動く)はしない
+    if (this.preferArm(vrm, chain)) {
+      e.refine = false;
+      this._callbacks.onChange?.();
+      return;
     }
     if (IK_CHAINS[chain].foot && !limbPart(chain, e.part)) {
       // 足: 接触の頂点や握りは使わない。向きは、今の足の向きから始める(回転のスライダーで変える)
@@ -3640,6 +3719,7 @@ export class IkManager {
       return;
     }
     this._dropLegPlan(e);
+    e.armOnly = false;
     e.target.copy(position);
     e.marker.position.copy(position);
     e.anchor = null; // 動かしている間は、体にはつけない(離したときにつけ直す)。自分の足だけは例外(下)
@@ -4371,6 +4451,8 @@ export class IkManager {
   /** 面に触れさせる手の部位を変える(HAND_PARTS のキー)。接触の点を取り直して、向きを選び直す */
   setPart(vrm, chain, part) {
     if (!partTable(chain)[part]) return;
+    const placed = this._chains(vrm)?.[chain];
+    if (placed) placed.armOnly = false;
     (this._pending[chain] ??= {}).part = part; // 目標点がまだ無くても覚えて、次に置くときに使う
     const e = this._chains(vrm)?.[chain];
     if (IK_CHAINS[chain].foot || IK_CHAINS[chain].body) {
@@ -4493,8 +4575,19 @@ export class IkManager {
   apply(vrm) {
     const chains = this._chains(vrm);
     if (!chains) return;
-    const enabled = Object.entries(chains).filter(([, e]) => e.enabled);
-    if (!enabled.length) return;
+    const active = Object.entries(chains).filter(([, e]) => e.enabled);
+    const full = active.filter(([, e]) => !e.armOnly);
+    if (full.length) this._applyFull(vrm, full);
+    // 腕だけで解く目標は、体が決まったあとで
+    for (const [chain, e] of active) {
+      if (!e.armOnly || !e.normal) continue;
+      this._reachWithArm(vrm, chain, e);
+      this._applyGrip(vrm, chain, e);
+    }
+  }
+
+  /** 体幹や足も使う解き方 */
+  _applyFull(vrm, enabled) {
     // 動きが行ったり来たりして止まらない(ぷるぷる)ときは、目標が変わるまで、体を動かすのをやめる
     const guard = this._guard(vrm, enabled);
     // 何も変わっていなければ(目標も姿勢も、前回の結果のまま)、解いても同じなので、何もしない
@@ -7076,6 +7169,7 @@ export class IkManager {
         manualRoll: e.manualRoll,
         part: e.part,
         fingers: e.fingers,
+        armOnly: !!e.armOnly,
         anchor: e.anchor
           ? {
             bone: e.anchor.name,
@@ -7108,6 +7202,7 @@ export class IkManager {
           manualRoll: !!e.manualRoll,
           part: e.part,
           fingers: e.fingers,
+          armOnly: !!e.armOnly,
           fingerBase: Array.isArray(e.fingerBase)
             ? new THREE.Vector3().fromArray(e.fingerBase)
             : null,

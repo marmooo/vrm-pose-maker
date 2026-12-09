@@ -28,6 +28,7 @@ export class IkInput {
     this._cb = callbacks;
     this._placing = null; // 目標点を置く最中の部位
     this._pickingFrom = null; // 体の点(モデルの上の点)を選ぶ最中の鎖
+    this._grabbing = null; // 掴むものをクリックで選ぶ最中の鎖
     this._drag = null; // { chain, offset }
     this._pending = null; // 追随の更新待ち(画面の更新ごとに1回だけ処理する)
     this._raycaster = new THREE.Raycaster();
@@ -47,6 +48,7 @@ export class IkInput {
       if (e.key === "Escape") {
         this.cancelPlacing();
         this.cancelPickingFrom();
+        this.cancelGrabbing();
       }
     });
   }
@@ -58,6 +60,7 @@ export class IkInput {
   /** @param {boolean} click true なら、ドラッグで追随させず、クリックだけで置く */
   beginPlacing(chain, click = IK_CHAINS[chain]?.body) {
     if (!IK_CHAINS[chain]) return;
+    this.cancelGrabbing();
     this._placing = chain;
     this._placingClick = !!click;
     this._canvas.style.cursor = "crosshair";
@@ -80,6 +83,26 @@ export class IkInput {
   cancelPickingFrom() {
     if (!this._pickingFrom) return;
     this._pickingFrom = null;
+    this._canvas.style.cursor = "";
+    this._cb.onPlacingChange?.(null);
+  }
+
+  get grabbing() {
+    return this._grabbing;
+  }
+
+  /** 掴むものを、画面のクリックで選ぶ。選んだら callbacks.onGrabPick(chain, ray) を呼ぶ */
+  beginGrabbing(chain) {
+    this.cancelPlacing();
+    this.cancelPickingFrom();
+    this._grabbing = chain;
+    this._canvas.style.cursor = "crosshair";
+    this._cb.onPlacingChange?.(null);
+  }
+
+  cancelGrabbing() {
+    if (!this._grabbing) return;
+    this._grabbing = null;
     this._canvas.style.cursor = "";
     this._cb.onPlacingChange?.(null);
   }
@@ -116,6 +139,14 @@ export class IkInput {
     if (e.button !== undefined && e.button !== 0) return;
     const vrm = this._cb.getVrm();
     if (!vrm) return;
+    if (this._grabbing) {
+      // 何にも当たらなければ、選び直せる(カメラの操作はそのまま通す)
+      const chain = this._grabbing;
+      if (!this._cb.onGrabPick(chain, this._setRay(p))) return;
+      this.cancelGrabbing();
+      this._swallow(e);
+      return;
+    }
     if (this._pickingFrom) {
       const chain = this._pickingFrom;
       const ray = this._setRay(p);
@@ -143,6 +174,7 @@ export class IkInput {
       const had = this._ik.getTarget(vrm, chain);
       this._ik.setTarget(vrm, chain, placed.point, placed.normal);
       if (!had) this._ik.applyPending(vrm, chain); // 置く前に選んでおいた部位を使う
+      this._ik.preferArm(vrm, chain);
       if (this._placingClick) {
         // 体の点は、クリックだけで置く(ドラッグで追随はさせない)
         this._ik.beginFollow(vrm, chain);
@@ -157,6 +189,17 @@ export class IkInput {
       return;
     }
     const ray = this._setRay(p);
+    // 掴んでいる手の丸は、画面に平行な面の上を、どこへでも引ける
+    const handle = ray.intersectObjects(this._cb.grabHandles(), false)[0];
+    if (handle) {
+      this._pull = {
+        side: handle.object.userData.side,
+        plane: this._cameraPlane(handle.object.position),
+      };
+      this._scene.controls.enabled = false;
+      this._swallow(e);
+      return;
+    }
     const markers = this._ik.activeMarkers();
     const hit = ray.intersectObjects(markers.map((m) => m.marker), false)[0];
     if (!hit) return;
@@ -182,6 +225,14 @@ export class IkInput {
   }
 
   _onMove(p) {
+    if (this._pull) {
+      const at = this._setRay(p).ray.intersectPlane(
+        this._pull.plane,
+        new THREE.Vector3(),
+      );
+      if (at) this._cb.onGrabPull(this._pull.side, at);
+      return;
+    }
     if (!this._drag) return;
     const first = !this._pending;
     this._pending = { clientX: p.clientX, clientY: p.clientY };
@@ -203,12 +254,18 @@ export class IkInput {
         picked.point.clone().addScaledVector(picked.normal, SURFACE_OFFSET),
         picked.normal,
       );
+      this._ik.preferArm(vrm, chain);
       this._drag.offset.set(0, 0, 0);
     }
     // 表面や床に当たらない所(何もない所)では、動かさない。最後に当たった所のまま
   }
 
   _onUp() {
+    if (this._pull) {
+      this._pull = null;
+      this._scene.controls.enabled = true;
+      return;
+    }
     if (!this._drag) return;
     if (this._pending) this._follow(); // 離す直前の位置まで反映する
     const { chain } = this._drag;

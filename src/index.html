@@ -423,6 +423,9 @@
               <label class="small text-secondary text-nowrap" for="ik-grip-spread-leftHand">Thumb spread</label>
               <input type="range" class="form-range" id="ik-grip-spread-leftHand" min="0" max="100" step="1" value="0" disabled>
             </div>
+            <div class="mb-2 ps-4">
+              <button type="button" class="btn btn-sm btn-outline-secondary" title="Press, then click what to grab: hair, clothing, an arm or an object. Then drag the orange dot on the hand to pull." data-grab="leftHand" data-label-off="Grab" data-label-on="Release" data-label-picking="Click what to grab…">Grab</button>
+            </div>
             <div class="d-flex align-items-center gap-2 mb-2">
               <div class="form-check form-switch mb-0 flex-grow-1">
                 <input class="form-check-input" type="checkbox" role="switch" id="ik-rightHand">
@@ -481,6 +484,9 @@
             <div class="d-flex align-items-center gap-2 mb-2 ps-4" title="How wide the thumb stays open. 0 closes it with the other fingers; higher keeps it open wider.">
               <label class="small text-secondary text-nowrap" for="ik-grip-spread-rightHand">Thumb spread</label>
               <input type="range" class="form-range" id="ik-grip-spread-rightHand" min="0" max="100" step="1" value="0" disabled>
+            </div>
+            <div class="mb-2 ps-4">
+              <button type="button" class="btn btn-sm btn-outline-secondary" title="Press, then click what to grab: hair, clothing, an arm or an object. Hair and clothing can then be pulled by dragging the hand target." data-grab="rightHand" data-label-off="Grab" data-label-on="Release" data-label-picking="Click what to grab…">Grab</button>
             </div>
             <div class="form-check form-switch mb-2" title="While you drag a dot to fine-tune it, only the arm moves and the body stays put.">
               <input class="form-check-input" type="checkbox" role="switch" id="ik-fix-trunk" checked>
@@ -806,6 +812,10 @@
       "app.047": "Mirrored \"{0}\" to \"{1}\"",
       "app.048": "Pose reset (including position)",
       "app.049": "Could not capture an image of the model",
+      "grab.001": "Turn on physics before grabbing",
+      "grab.002": "The hand cannot reach that point",
+      "grab.003": "Only the selected model can grab its own hair or clothing",
+      "grab.004": "Grabbed near the root, so it can hardly move. Grab nearer the tip or hem to pull.",
       "app.050": "Saved {0}",
       "app.051": "Expressions randomized",
       "app.052": "Random pose failed (could not load the joint limit data)",

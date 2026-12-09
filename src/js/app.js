@@ -20,7 +20,8 @@ import {
 } from "./bone-hierarchy.js";
 import { LightPanel } from "./light-panel.js";
 import { LightGizmo } from "./light-gizmo.js";
-import { IkManager } from "./ik.js";
+import { IkManager, isArmHit } from "./ik.js";
+import { longAxis, reachArm, SpringGrab } from "./spring-grab.js";
 import { IkInput } from "./ik-input.js";
 import {
   applyMaterialsSnapshot,
@@ -215,6 +216,7 @@ class App {
     this._scene.lightGizmo = this._lightGizmo;
 
     // 手を指定した場所に置く(IK)。目標点はモデルごとに持ち、画面上の印(丸)をクリック/ドラッグで指定する
+    this._grab = new SpringGrab((vrm) => this._scene.bodyCapsules(vrm)); // 手で髪・服を掴む
     this._ik = new IkManager(this._scene.scene, {
       getBodySurface: (vrm) => this._scene.getBodySurface(vrm),
       getLowestY: (vrm) => this._scene.bodyLowestY(vrm),
@@ -279,8 +281,18 @@ class App {
     this._ikInput = new IkInput(this._canvas, this._scene, this._ik, {
       getVrm: () => this._vrm,
       pickPoint: (ray, reject) => this._pickSurfacePoint(ray, reject),
+      onGrabPick: (chain, ray) => this._grabAt(chain, ray),
+      grabHandles: () => this._grab.handles(),
+      onGrabPull: (side, point) => this._pullGrab(side, point),
       onPlacingChange: () => this._syncIkUi(),
     });
+
+    this._scene.grab = this._grab; // 撮影のときに丸を隠す
+    const updateHandles = () => {
+      this._grab.updateHandles(this._scene.scene, this._vrm);
+      requestAnimationFrame(updateHandles);
+    };
+    updateHandles();
 
     // ライト編集パネル(シーン共通。モデルには依存しない)
     this._lightPanel = new LightPanel(this._lightControls, this._scene, {
@@ -541,6 +553,10 @@ class App {
         ?.addEventListener("click", () => {
           if (this._vrm) this._ik.autoGrip(this._vrm, chain);
         });
+      document.querySelector(`[data-grab="${chain}"]`)?.addEventListener(
+        "click",
+        () => this._toggleGrab(chain),
+      );
       document.querySelector(`[data-ik-pick-from="${chain}"]`)
         ?.addEventListener("click", () => {
           if (!this._vrm) return;
@@ -754,6 +770,9 @@ class App {
         (vrm) => getMaterialsSnapshot(vrm),
         (vrm) => this._ik.serialize(vrm),
       );
+      project.models.forEach((model, i) => {
+        model.grabs = this._grab.serialize(this._models[i].vrm);
+      });
       project.objects = await this._objects.serialize();
       Exporter._download(
         new Blob([JSON.stringify(project, null, 2)], {
@@ -871,6 +890,10 @@ class App {
       }
       this._scene.setVrms(this._models.map((item) => item.vrm));
       this._restorePhysics(project.scene?.physics);
+      project.models.forEach((model, i) => {
+        const vrm = this._models[i].vrm;
+        this._grab.restore(vrm, this._scene.springManager(vrm), model.grabs);
+      });
       this._scene.setGroundContact(
         project.scene?.groundContact ?? project.scene?.footGround ?? false, // footGround は途中の版の名前
       );
@@ -1093,6 +1116,144 @@ class App {
     }
   }
 
+  /** 「掴む」ボタン。掴んでいれば離し、そうでなければ、掴むものをクリックで選ぶ状態にする。 */
+  _toggleGrab(chain) {
+    const vrm = this._vrm;
+    if (!vrm) return;
+    const side = chain.startsWith("left") ? "left" : "right";
+    if (this._grab.get(vrm, side)) {
+      this._grab.release(vrm, side);
+    } else if (this._ikInput.grabbing === chain) {
+      this._ikInput.cancelGrabbing();
+    } else {
+      this._ikInput.beginGrabbing(chain);
+    }
+    this._syncGrabUi();
+  }
+
+  /** レイが当たる、いちばん手前の面(動かす腕自身は除く)。{ hit, model } か null(model が無ければ置いた物) */
+  _raycastGrab(vrm, chain, ray) {
+    let best = null;
+    const consider = (roots, model) => {
+      const hit = ray.intersectObjects(roots, true).find((h) =>
+        h.object.isMesh && h.object.visible && !isArmHit(vrm, chain, h)
+      );
+      if (hit && (!best || hit.distance < best.hit.distance)) {
+        best = { hit, model };
+      }
+    };
+    for (const model of this._models) consider([model.vrm.scene], model);
+    consider(this._objects.roots(), null);
+    return best;
+  }
+
+  /**
+   * クリックした所か、そのすぐ周り(数ピクセル)にある揺れ物。髪の毛先などは細くて、正確には押せないので。
+   * 手前の面より奥(3cm 超)にあるものは選ばない。
+   */
+  _pickSpringNear(vrm, chain, ray, front) {
+    const camera = this._scene.camera;
+    const pixel = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) /
+      camera.zoom / this._canvas.clientHeight;
+    const right = new THREE.Vector3().setFromMatrixColumn(
+      camera.matrixWorld,
+      0,
+    );
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const probe = new THREE.Raycaster();
+    for (const radius of [0, 4, 9]) {
+      for (let i = 0; i < (radius ? 8 : 1); i++) {
+        const angle = i * Math.PI / 4;
+        probe.set(
+          ray.ray.origin,
+          ray.ray.direction.clone()
+            .addScaledVector(right, Math.cos(angle) * radius * pixel)
+            .addScaledVector(up, Math.sin(angle) * radius * pixel)
+            .normalize(),
+        );
+        const found = this._raycastGrab(vrm, chain, probe);
+        if (!found?.model || found.hit.distance > front + 0.03) continue;
+        const manager = this._scene.springManager(found.model.vrm);
+        const picked = this._grab.pick(manager, found.hit);
+        if (picked) return { ...found, manager, picked };
+      }
+    }
+    return null;
+  }
+
+  /** クリックしたものを掴む。何にも当たらなければ false */
+  _grabAt(chain, ray) {
+    const vrm = this._vrm;
+    const found = vrm && this._raycastGrab(vrm, chain, ray);
+    if (!found) return false;
+    const side = chain.startsWith("left") ? "left" : "right";
+    const spring = this._pickSpringNear(vrm, chain, ray, found.hit.distance);
+    const { hit, model } = spring ?? found;
+    const { manager, picked } = spring ?? {};
+    if (picked && model.vrm !== vrm) {
+      this._showToast(tr("grab.003"), "danger");
+      return true;
+    }
+    if (picked && !this._scene.getPhysics().enabled) {
+      this._showToast(tr("grab.001"), "danger");
+      return true;
+    }
+    let surface = null;
+    if (!picked) {
+      const normal = hit.face
+        ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+        : new THREE.Vector3(0, 1, 0);
+      if (normal.dot(ray.ray.direction) > 0) normal.negate();
+      surface = { normal, axis: longAxis(hit) };
+    }
+    this._grab.release(vrm, side);
+    // この手の IK は外す(腕を取り合わないように)
+    this._ik.remove(vrm, chain);
+    // 届かなければ、腕の姿勢を元に戻す
+    const arm = ["UpperArm", "LowerArm", "Hand"].map((n) =>
+      vrm.humanoid.getNormalizedBoneNode(`${side}${n}`)
+    );
+    const before = arm.map((n) => n.quaternion.clone());
+    const gap = reachArm(vrm, side, hit.point, surface);
+    if (gap > 0.07 * vrm.scene.scale.x) {
+      arm.forEach((n, i) => n.quaternion.copy(before[i]));
+      this._showToast(tr("grab.002"), "danger");
+    } else {
+      if (picked) this._grab.grab(vrm, manager, side, picked);
+      else this._grab.holdSurface(vrm, side);
+      this._grab.curl(vrm, side, this._ik._initGrip(vrm, chain).joints);
+      if (picked && this._grab.slack(vrm, side) < 0.03 * vrm.scene.scale.x) {
+        this._showToast(tr("grab.004"), "warning");
+      }
+    }
+    this._syncGrabUi();
+    return true;
+  }
+
+  /** 掴んでいる手を引く(腕だけが動く) */
+  _pullGrab(side, point) {
+    const vrm = this._vrm;
+    const grab = vrm && this._grab.get(vrm, side);
+    if (!grab) return;
+    reachArm(vrm, side, this._grab.constrain(vrm, side, point));
+  }
+
+  _syncGrabUi() {
+    document.querySelectorAll("[data-grab]").forEach((btn) => {
+      const chain = btn.dataset.grab;
+      const side = chain.startsWith("left") ? "left" : "right";
+      const vrm = this._vrm;
+      const on = !!vrm && !!this._grab.get(vrm, side);
+      const picking = this._ikInput?.grabbing === chain;
+      btn.classList.toggle("active", on || picking);
+      btn.textContent = picking
+        ? btn.dataset.labelPicking
+        : on
+        ? btn.dataset.labelOn
+        : btn.dataset.labelOff;
+    });
+  }
+
   /** IK のスイッチ・ボタンを、今のモデルの目標点に合わせる。 */
   /** 体の点の欄が、いま実際に使っている鎖(脚の点を選んだときは、足の鎖) */
   _ikRoute(chain) {
@@ -1102,6 +1263,7 @@ class App {
   }
 
   _syncIkUi() {
+    this._syncGrabUi();
     const placing = this._ikInput?.placing ?? null;
     for (const chain of IK_UI_CHAINS) {
       const rc = this._ikRoute(chain);
@@ -1336,6 +1498,7 @@ class App {
     this._boneSphere.hide();
     this._ikInput?.cancelPlacing();
     this._ik?.setActiveVrm(model.vrm);
+    this._syncGrabUi();
     this._ui.buildBoneList(model.vrm);
     this._ui.buildExpressionControls(
       this._getExpressionNames(model.vrm),
@@ -3239,6 +3402,8 @@ class App {
     this._syncAnimationSelect(model);
     // 一覧未取得などで _syncAnimationSelect が no-op でも、表示は先頭へ戻す
     if (this._selectRandomAnimation) this._selectRandomAnimation.value = "";
+    this._grab.releaseAll(model.vrm);
+    this._syncGrabUi();
     this._resetModelPose(model);
   }
 
