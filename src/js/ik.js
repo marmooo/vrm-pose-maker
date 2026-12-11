@@ -3252,6 +3252,13 @@ export class IkManager {
     if (!e || e.deferred) return !!e?.armOnly;
     e.armOnly = false;
     const hand = chain === "leftHand" || chain === "rightHand";
+    // 髪などを載せている手は、体幹を動かさず、腕だけで解く(届かない分は、届く所まで)
+    if (hand && e.normal && this._callbacks.trunkFixed?.(vrm, chain)) {
+      e.armOnly = true;
+      e.anchor = null;
+      e.fingerBase = null;
+      return true;
+    }
     if (!hand || !e.normal || e.manualRoll || e.part !== defaultPart(chain)) {
       return false;
     }
@@ -3719,7 +3726,7 @@ export class IkManager {
       return;
     }
     this._dropLegPlan(e);
-    e.armOnly = false;
+    e.armOnly = !!normal && !!this._callbacks.trunkFixed?.(vrm, chain);
     e.target.copy(position);
     e.marker.position.copy(position);
     e.anchor = null; // 動かしている間は、体にはつけない(離したときにつけ直す)。自分の足だけは例外(下)

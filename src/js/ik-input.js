@@ -168,6 +168,7 @@ export class IkInput {
       // 押した所に置いて、離すまで追随させる。ボーン選択やモデル移動には渡さない
       // (カメラ回転は OrbitControls が別の入力で受けるので、controls.enabled で止める)
       const chain = this._placing;
+      this._cb.beforePlace?.(p);
       const placed = this._placementPoint(vrm, chain, p);
       // 何もない所は、奥行きが決まらず届かないことも多いので、置かない(指定は続ける。カメラの操作はそのまま通す)
       if (!placed) return;
@@ -175,6 +176,7 @@ export class IkInput {
       this._ik.setTarget(vrm, chain, placed.point, placed.normal);
       if (!had) this._ik.applyPending(vrm, chain); // 置く前に選んでおいた部位を使う
       this._ik.preferArm(vrm, chain);
+      this._cb.afterPlace?.();
       if (this._placingClick) {
         // 体の点は、クリックだけで置く(ドラッグで追随はさせない)
         this._ik.beginFollow(vrm, chain);
@@ -206,6 +208,18 @@ export class IkInput {
     const chain = markers.find((m) => m.marker === hit.object).chain;
     const plane = this._cameraPlane(hit.object.position);
     const at = ray.ray.intersectPlane(plane, new THREE.Vector3());
+    if (this._cb.supporting?.(chain)) {
+      // 髪・服を載せている手の目標点は、画面に平行な面の上をどこへでも動かせる(持ち上げられる)
+      this._lift = {
+        chain,
+        plane,
+        offset: at ? hit.object.position.clone().sub(at) : new THREE.Vector3(),
+      };
+      this._ik.beginFollow(vrm, chain);
+      this._scene.controls.enabled = false;
+      this._swallow(e);
+      return;
+    }
     this._beginDrag(
       chain,
       at ? hit.object.position.clone().sub(at) : new THREE.Vector3(),
@@ -225,6 +239,21 @@ export class IkInput {
   }
 
   _onMove(p) {
+    if (this._lift) {
+      const vrm = this._cb.getVrm();
+      const { chain, plane, offset } = this._lift;
+      const at = this._setRay(p).ray.intersectPlane(plane, new THREE.Vector3());
+      const target = vrm && this._ik.getTarget(vrm, chain);
+      if (at && target) {
+        this._ik.moveTarget(
+          vrm,
+          chain,
+          this._cb.constrainLift?.(chain, at.add(offset)) ?? at,
+          target.normal ?? undefined,
+        );
+      }
+      return;
+    }
     if (this._pull) {
       const at = this._setRay(p).ray.intersectPlane(
         this._pull.plane,
@@ -261,6 +290,17 @@ export class IkInput {
   }
 
   _onUp() {
+    if (this._lift) {
+      const { chain } = this._lift;
+      this._lift = null;
+      this._scene.controls.enabled = true;
+      const vrm = this._cb.getVrm();
+      if (vrm) {
+        this._ik.endFollow(vrm, chain);
+        this._ik.setActiveVrm(vrm);
+      }
+      return;
+    }
     if (this._pull) {
       this._pull = null;
       this._scene.controls.enabled = true;

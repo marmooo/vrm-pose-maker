@@ -21,7 +21,7 @@ import {
 import { LightPanel } from "./light-panel.js";
 import { LightGizmo } from "./light-gizmo.js";
 import { IkManager, isArmHit } from "./ik.js";
-import { longAxis, reachArm, SpringGrab } from "./spring-grab.js";
+import { longAxis, reachArm, slotOf, SpringGrab } from "./spring-grab.js";
 import { IkInput } from "./ik-input.js";
 import {
   applyMaterialsSnapshot,
@@ -216,7 +216,11 @@ class App {
     this._scene.lightGizmo = this._lightGizmo;
 
     // 手を指定した場所に置く(IK)。目標点はモデルごとに持ち、画面上の印(丸)をクリック/ドラッグで指定する
-    this._grab = new SpringGrab((vrm) => this._scene.bodyCapsules(vrm)); // 手で髪・服を掴む
+    // 手で、髪・服を掴む、または髪の下に入れて持ち上げる
+    this._grab = new SpringGrab(
+      (vrm) => this._scene.bodyCapsules(vrm),
+      (vrm, chain, out) => this._supporter(vrm, chain, out),
+    );
     this._ik = new IkManager(this._scene.scene, {
       getBodySurface: (vrm) => this._scene.getBodySurface(vrm),
       getLowestY: (vrm) => this._scene.bodyLowestY(vrm),
@@ -247,6 +251,9 @@ class App {
         }
         return poses;
       },
+      // 髪・服を載せている手は、体幹を動かさずに解く
+      trunkFixed: (vrm, chain) =>
+        this._grab.get(vrm, slotOf(chain))?.mode === "support",
       getObstacles: (vrm) => {
         const grids = this._objects.roots().map((root) =>
           this._objects.spheres.get(root)
@@ -283,6 +290,11 @@ class App {
       pickPoint: (ray, reject) => this._pickSurfacePoint(ray, reject),
       onGrabPick: (chain, ray) => this._grabAt(chain, ray),
       grabHandles: () => this._grab.handles(),
+      supporting: (chain) => this._isSupportMarker(chain),
+      constrainLift: (chain, point) =>
+        this._grab.constrainSupport(this._vrm, chain, point),
+      beforePlace: (p) => this._beforePlace(p),
+      afterPlace: () => this._afterPlace(),
       onGrabPull: (side, point) => this._pullGrab(side, point),
       onPlacingChange: () => this._syncIkUi(),
     });
@@ -556,6 +568,10 @@ class App {
       document.querySelector(`[data-grab="${chain}"]`)?.addEventListener(
         "click",
         () => this._toggleGrab(chain),
+      );
+      document.querySelector(`[data-support="${chain}"]`)?.addEventListener(
+        "click",
+        () => this._toggleSupport(chain),
       );
       document.querySelector(`[data-ik-pick-from="${chain}"]`)
         ?.addEventListener("click", () => {
@@ -1121,7 +1137,8 @@ class App {
     const vrm = this._vrm;
     if (!vrm) return;
     const side = chain.startsWith("left") ? "left" : "right";
-    if (this._grab.get(vrm, side)) {
+    const held = this._grab.get(vrm, side);
+    if (held && held.mode !== "support") {
       this._grab.release(vrm, side);
     } else if (this._ikInput.grabbing === chain) {
       this._ikInput.cancelGrabbing();
@@ -1129,6 +1146,50 @@ class App {
       this._ikInput.beginGrabbing(chain);
     }
     this._syncGrabUi();
+  }
+
+  /** 「下に入れる」ボタン。入れていれば戻し、そうでなければ、目標点の周りの髪・服を、その面の外側へ載せる */
+  _toggleSupport(chain) {
+    const vrm = this._vrm;
+    if (!vrm) return;
+    const slot = slotOf(chain);
+    if (this._grab.get(vrm, slot)?.mode === "support") {
+      this._grab.release(vrm, slot);
+      this._syncGrabUi();
+      return;
+    }
+    const target = this._ik.getTarget(vrm, chain);
+    if (!target?.enabled) {
+      this._showToast(tr("support.001"), "danger");
+      return;
+    }
+    if (!this._scene.getPhysics().enabled) {
+      this._showToast(tr("grab.001"), "danger");
+      return;
+    }
+    const count = this._grab.support(
+      vrm,
+      this._scene.springManager(vrm),
+      chain,
+      {
+        point: target.position,
+        normal: target.normal?.clone() ?? new THREE.Vector3(0, 1, 0),
+      },
+    );
+    if (!count) this._showToast(tr("support.002"), "danger");
+    this._syncGrabUi();
+  }
+
+  /** この目標点(丸)は、髪・服を載せている手のものか */
+  _isSupportMarker(chain) {
+    const vrm = this._vrm;
+    return !!vrm && this._grab.get(vrm, slotOf(chain))?.mode === "support";
+  }
+
+  /** 髪・服を載せている手の位置(手の IK の目標点)。無ければ null */
+  _supporter(vrm, chain, out) {
+    const target = this._ik.getTarget(vrm, chain);
+    return target?.enabled ? out.copy(target.position) : null;
   }
 
   /** レイが当たる、いちばん手前の面(動かす腕自身は除く)。{ hit, model } か null(model が無ければ置いた物) */
@@ -1235,15 +1296,28 @@ class App {
     const vrm = this._vrm;
     const grab = vrm && this._grab.get(vrm, side);
     if (!grab) return;
-    reachArm(vrm, side, this._grab.constrain(vrm, side, point));
+    reachArm(
+      vrm,
+      side,
+      this._grab.constrain(vrm, side, point),
+    );
   }
 
   _syncGrabUi() {
+    document.querySelectorAll("[data-support]").forEach((btn) => {
+      const chain = btn.dataset.support;
+      const vrm = this._vrm;
+      const on = !!vrm &&
+        this._grab.get(vrm, slotOf(chain))?.mode === "support";
+      btn.classList.toggle("active", on);
+      btn.textContent = on ? btn.dataset.labelOn : btn.dataset.labelOff;
+    });
     document.querySelectorAll("[data-grab]").forEach((btn) => {
       const chain = btn.dataset.grab;
       const side = chain.startsWith("left") ? "left" : "right";
       const vrm = this._vrm;
-      const on = !!vrm && !!this._grab.get(vrm, side);
+      const held = !!vrm && this._grab.get(vrm, side);
+      const on = !!held && held.mode !== "support";
       const picking = this._ikInput?.grabbing === chain;
       btn.classList.toggle("active", on || picking);
       btn.textContent = picking
@@ -1352,10 +1426,18 @@ class App {
       model.vrm.scene.traverse((o) => {
         if (o.isSkinnedMesh) meshes.push(o);
       });
-      const hit = ray.intersectObjects(meshes, false).find((h) =>
+      const hits = ray.intersectObjects(meshes, false).filter((h) =>
         !reject?.(h.point, h)
       );
+      let hit = hits[0];
       if (!hit || hit.distance >= bestDist) continue;
+      // 髪・服(揺れもの)に当たったとき: 上(髪の表面)か、下(髪の下の体)かを選べる
+      const manager = this._scene.springManager(model.vrm);
+      const spring = (h) => !!this._grab.pick(manager, h);
+      this._placeHair = spring(hit);
+      if (this._placeHair && this._placeUnder) {
+        hit = hits.find((h) => h.distance > hit.distance && !spring(h)) ?? hit;
+      }
       const normal = hit.face
         ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
         : new THREE.Vector3(0, 1, 0);
@@ -1364,6 +1446,23 @@ class App {
       bestDist = hit.distance;
     }
     return best;
+  }
+
+  /** 場所を指定でクリックしたとき: 同じ所を続けてクリックすると、髪の上と下を切り替える */
+  _beforePlace(p) {
+    const last = this._placeLast;
+    const same = last && this._placeHair &&
+      Math.hypot(p.clientX - last.x, p.clientY - last.y) < 12;
+    this._placeUnder = same ? !this._placeUnder : false;
+    this._placeLast = { x: p.clientX, y: p.clientY };
+  }
+
+  _afterPlace() {
+    if (!this._placeHair) return;
+    this._showToast(
+      tr(this._placeUnder ? "place.002" : "place.001"),
+      "secondary",
+    );
   }
 
   _syncGroundContactUi() {

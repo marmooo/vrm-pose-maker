@@ -12,6 +12,14 @@ const STEP = 0.5; // 1 回で目標へ回す割合。小さくすると、曲が
 const GATHER = 0.6; // 掴んだ点を、手のひらの中心へ寄せる割合(毛束をまとめる)
 const PALM_MARGIN = 0.015; // 引くとき、手のひらの中心を体の表面から離す距離(m)
 const STRAND_MARGIN = 0.005; // 同じく、掴んだ毛束・布の関節を離す距離(m)
+const SUPPORT_NEAR = 0.07; // 「下に入れる」で、目標点からこの距離(m)以内を通る髪・服を、まとめて載せる
+const SUPPORT_CLEAR = 0.02; // 載せた髪を、手の面から離す距離(m)(手の厚みと髪の厚み)
+
+/** 手の鎖の名前から、掴む・下に入れるの状態を入れる場所の名前(left / right) */
+export function slotOf(chain) {
+  if (chain === "leftHand") return "left";
+  return chain === "rightHand" ? "right" : chain;
+}
 
 const _p = new THREE.Vector3(), _a = new THREE.Vector3();
 const _b = new THREE.Vector3(), _goal = new THREE.Vector3();
@@ -19,6 +27,9 @@ const _rest = new THREE.Vector3(), _scale = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
 const _inv = new THREE.Quaternion(), _identity = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
+const _d = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _e = new THREE.Vector3(), _f = new THREE.Vector3();
 
 function tailLocal(joint) {
   return joint.child ? joint.child.position : joint.initialLocalChildPosition;
@@ -210,10 +221,39 @@ function pushOut(capsules, point, margin) {
   return point;
 }
 
+/**
+ * 「下に入れる」で載せた点の、根元の親の骨(頭など)から見た位置。
+ * 体が傾いて頭が動いても、載せた点と手の位置の関係がずれないようにする。
+ * data の anchor / start(grab の start)は、モデルの座標で保存されている。
+ */
+function supportFrame(vrm, grab, data, chain) {
+  const frame = chain[0].bone.parent ?? vrm.scene;
+  vrm.scene.updateMatrixWorld(true);
+  const inverse = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+  const toFrame = (array) =>
+    new THREE.Vector3().fromArray(array).applyMatrix4(vrm.scene.matrixWorld)
+      .applyMatrix4(inverse);
+  const normal = new THREE.Vector3().fromArray(grab.normal ?? [0, 1, 0])
+    .transformDirection(vrm.scene.matrixWorld).transformDirection(inverse);
+  return {
+    vrm,
+    chain: grab.chain,
+    frame,
+    anchor: toFrame(data.anchor),
+    start: toFrame(data.start ?? grab.start),
+    normal,
+  };
+}
+
 export class SpringGrab {
-  /** @param {(vrm:object)=>object[]} capsules 今の姿勢の体のカプセル(scene.bodyCapsules) */
-  constructor(capsules) {
+  /**
+   * @param {(vrm:object)=>object[]} capsules 今の姿勢の体のカプセル(scene.bodyCapsules)
+   * @param {(vrm:object, chain:string, out:THREE.Vector3)=>THREE.Vector3} effector
+   *   髪・服を載せているものの位置(ワールド座標)。手の IK の目標点
+   */
+  constructor(capsules, effector) {
     this._capsules = capsules;
+    this._effector = effector;
     this._grabs = new WeakMap(); // vrm → Map(side → { items, fingers })
   }
 
@@ -266,7 +306,8 @@ export class SpringGrab {
     for (const mesh of this._handles) {
       const side = mesh.userData.side;
       // 腕や物は引っ張れないので、丸は髪・服を掴んでいるときだけ
-      mesh.visible = !!vrm && !!this.get(vrm, side)?.items.length;
+      const grab = vrm && this.get(vrm, side);
+      mesh.visible = !!grab?.items.length && grab.mode !== "support";
       if (mesh.visible) palmCenter(vrm, side, mesh.position);
     }
   }
@@ -365,13 +406,76 @@ export class SpringGrab {
     return grab.items.length;
   }
 
+  /**
+   * 目標点(手の IK の点)の近くの髪・服を、全部、その点の面の外側へ載せて支える。
+   * 動かす(持ち上げる)のは、目標点。上へ動いた分だけ載せたものも上がる。
+   * @param {{point:THREE.Vector3, normal:THREE.Vector3}} around 目標点と面の向き(ワールド座標)
+   * @returns {number} 載せた鎖の数
+   */
+  support(vrm, manager, chain, around) {
+    const slot = slotOf(chain);
+    this.release(vrm, slot);
+    if (!manager) return 0;
+    vrm.scene.updateMatrixWorld(true);
+    const scale = vrm.scene.scale.x;
+    const joints = [...manager.joints];
+    const byBone = new Map(joints.map((j) => [j.bone, j]));
+    const rootOf = (j) => {
+      while (byBone.has(j.bone.parent)) j = byBone.get(j.bone.parent);
+      return j;
+    };
+    const taken = new Set();
+    for (const g of this._grabs.get(vrm)?.values() ?? []) {
+      for (const item of g.items) taken.add(rootOf(item.chain[0]));
+    }
+    // 目標点の近くを通る髪・服の鎖を、根元ごとに 1 つ選ぶ。近い範囲のうち、根元からいちばん先の所
+    // (根元だけを動かすより、毛先に近い所まで動かしたほうが、髪が手の上へきれいに載る)
+    const chosen = new Map();
+    const line = new THREE.Line3(), point = new THREE.Vector3();
+    for (const joint of joints) {
+      if (/bust/i.test(joint.bone.name)) continue;
+      line.start.setFromMatrixPosition(joint.bone.matrixWorld);
+      line.end.copy(tailLocal(joint)).applyMatrix4(joint.bone.matrixWorld);
+      line.closestPointToPoint(around.point, true, point);
+      const distance = point.distanceTo(around.point);
+      const root = rootOf(joint);
+      if (distance > SUPPORT_NEAR * scale || taken.has(root)) continue;
+      let depth = 0;
+      for (let j = joint; j !== root; j = byBone.get(j.bone.parent)) depth++;
+      if (depth > (chosen.get(root)?.depth ?? -1)) {
+        chosen.set(root, { joint, depth, point: point.clone() });
+      }
+    }
+    const local = (p) => vrm.scene.worldToLocal(p.clone()).toArray();
+    const items = [...chosen.values()].map(({ joint, point }) => ({
+      joint: joints.indexOf(joint),
+      point: joint.bone.worldToLocal(point.clone()).toArray(),
+      anchor: local(point),
+    }));
+    const at = this._effector(vrm, chain, new THREE.Vector3());
+    if (!at || !items.length) return 0;
+    const inverse = new THREE.Matrix4().copy(vrm.scene.matrixWorld).invert();
+    const grab = {
+      items: [],
+      fingers: null,
+      mode: "support",
+      chain,
+      start: local(at),
+      // 目標点の面の向き(モデルの座標)。髪は、この向きの側に出す
+      normal: around.normal.clone().transformDirection(inverse).toArray(),
+    };
+    grab.surface = this._obstacles(vrm, slot);
+    this._attach(vrm, manager, slot, grab, items);
+    return grab.items.length;
+  }
+
   _attach(vrm, manager, side, grab, items) {
     const joints = [...manager?.joints ?? []];
     const byBone = new Map(joints.map((j) => [j.bone, j]));
     const hand = vrm.humanoid.getRawBoneNode(`${side}Hand`);
     for (const data of items) {
       const end = joints[data.joint];
-      if (!end || !hand) continue;
+      if (!end || (!hand && !data.anchor)) continue;
       const chain = [];
       for (let j = end; j; j = byBone.get(j.bone.parent)) chain.unshift(j);
       if (chain.some((j) => Object.hasOwn(j, "update"))) continue; // 掴み済み
@@ -381,7 +485,9 @@ export class SpringGrab {
         chain,
         hand,
         point: new THREE.Vector3().fromArray(data.point),
-        offset: new THREE.Vector3().fromArray(data.offset),
+        offset: new THREE.Vector3().fromArray(data.offset ?? [0, 0, 0]),
+        // 「支える」: 載せた点(モデルの座標)と、支えるものの位置(同)。載せた点は、上へ動いた分だけ持ち上がる
+        support: data.anchor ? supportFrame(vrm, grab, data, chain) : null,
       };
       chain.forEach((joint, i) => {
         joint.update = (delta) => {
@@ -473,7 +579,109 @@ export class SpringGrab {
     return point;
   }
 
-  _solve({ grab, chain, hand, point, offset }) {
+  /**
+   * 髪・服を載せている手を動かせる場所。掴むときと同じに、載せた髪・服が伸びきらない範囲で、
+   * 体の中には入らない。want に向かって、行ける所まで進んだ点を返す(ワールド座標)。
+   */
+  constrainSupport(vrm, chain, want) {
+    const slot = slotOf(chain);
+    const grab = this.get(vrm, slot);
+    const here = this._effector(vrm, chain, new THREE.Vector3());
+    if (grab?.mode !== "support" || !here) return want;
+    vrm.scene.updateMatrixWorld(true);
+    const clear = SUPPORT_CLEAR * vrm.scene.scale.x;
+    // ここから先は髪が届かない、という球
+    // いちばん長い鎖までは追いかけられるので、それより先へは動かさない(短い鎖は、伸びきって置いていかれる)
+    const spheres = grab.items.map((item) => {
+      const { root, length } = this._reach(item);
+      const { frame, anchor, start } = item.support;
+      frame.updateWorldMatrix(true, false);
+      const a = anchor.clone().applyMatrix4(frame.matrixWorld);
+      const f = start.clone().applyMatrix4(frame.matrixWorld);
+      return { center: root.sub(a.sub(f)), length: length - clear, start: f };
+    }).sort((a, b) => b.length - a.length).slice(0, 1);
+    const start = spheres[0]?.start ?? here;
+    // 体幹は動かさないので、腕そのものが届く範囲(肩からの球)にも入れる
+    const limb = this._limbSphere(vrm, slot);
+    if (limb) spheres.push({ ...limb, always: true });
+    const limit = (p) => {
+      for (let i = 0; i < 3; i++) {
+        for (const { center, length, always } of spheres) {
+          // 下へ動かしても、髪は下がらない(その分は数えない)。腕の届く範囲は、下へも同じ
+          const q = _d.copy(p);
+          if (!always) q.y = Math.max(q.y, start.y);
+          const d = q.distanceTo(center);
+          if (d <= length) continue;
+          q.sub(center).multiplyScalar(length / d).add(center);
+          p.x = q.x;
+          p.z = q.z;
+          if (always || p.y >= start.y) p.y = q.y;
+        }
+      }
+      return p;
+    };
+    // 腕は動かしている最中に姿勢が変わるので、体の表面は毎回作り直す
+    const surface = grab.surface = this._obstacles(vrm, slot);
+    const floor = Math.max(
+      0,
+      Math.min(PALM_MARGIN, signed(surface, here)) - 0.004,
+    );
+    // 体の外と、髪の届く範囲の両方に近い点を探し、そこまで行けなければ、行ける所まで手前で止める
+    const goal = want.clone();
+    for (let i = 0; i < 4; i++) limit(pushOut(surface, goal, PALM_MARGIN));
+    const ok = (p) =>
+      signed(surface, p) >= floor &&
+      spheres.every((c) =>
+        p.distanceTo(c.center) <= c.length + 0.005 ||
+        (!c.always && p.y < start.y)
+      );
+    if (ok(goal)) return goal;
+    let lo = 0, hi = 1;
+    const test = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      if (ok(test.lerpVectors(here, goal, mid))) lo = mid;
+      else hi = mid;
+    }
+    return test.lerpVectors(here, goal, lo);
+  }
+
+  /** 腕の付け根(肩)を中心にした、手のひらの届く球 */
+  _limbSphere(vrm, side) {
+    const bones = ["UpperArm", "LowerArm", "Hand"].map((n) =>
+      vrm.humanoid.getRawBoneNode(`${side}${n}`)
+    );
+    if (bones.some((b) => !b)) return null;
+    const [a, b, c] = bones.map((n) => n.getWorldPosition(new THREE.Vector3()));
+    // 手首から手のひらの中心までの長さを足す
+    const tip = palmCenter(vrm, side, new THREE.Vector3()).distanceTo(c);
+    const length = (a.distanceTo(b) + b.distanceTo(c) + tip) * 0.98;
+    return { center: a, length };
+  }
+
+  /** 「支える」ときの、載せた点を置く場所。支えるものが上へ動いた分だけ上がり、下へ動いても下がらない */
+  _supportGoal({ vrm, chain, frame, anchor, start, normal }, out) {
+    frame.updateWorldMatrix(true, false);
+    const scale = vrm.scene.scale.x;
+    const from = _f.copy(start).applyMatrix4(frame.matrixWorld);
+    // 支えるものが無くなっていれば(目標点を消したなど)、そのまま動かさない
+    const at = this._effector(vrm, chain, _e) ?? _e.copy(from);
+    const moved = _d.copy(at).sub(from);
+    moved.y = Math.max(0, moved.y);
+    out.copy(anchor).applyMatrix4(frame.matrixWorld).add(moved);
+    // 手の面のすぐ上(外側)まで、髪を出す。手の幅の中にあるものだけ
+    const n = _n.copy(normal).transformDirection(frame.matrixWorld);
+    _d.copy(out).sub(at);
+    const height = _d.dot(n);
+    const lateral = Math.sqrt(Math.max(0, _d.lengthSq() - height * height));
+    const clear = SUPPORT_CLEAR * scale;
+    if (lateral < SUPPORT_NEAR * scale && height < clear) {
+      out.addScaledVector(n, clear - height);
+    }
+    return out;
+  }
+
+  _solve({ grab, chain, hand, point, offset, support }) {
     for (const joint of chain) {
       joint.bone.quaternion.copy(joint._initialLocalRotation);
       joint.bone.updateMatrix();
@@ -482,8 +690,12 @@ export class SpringGrab {
     const end = chain[chain.length - 1].bone;
     first.updateWorldMatrix(true, false);
     end.updateWorldMatrix(true, false);
-    hand.updateWorldMatrix(true, false);
-    _goal.copy(offset).applyMatrix4(hand.matrixWorld);
+    if (support) {
+      this._supportGoal(support, _goal);
+    } else {
+      hand.updateWorldMatrix(true, false);
+      _goal.copy(offset).applyMatrix4(hand.matrixWorld);
+    }
     // 根元の関節は、もともと頭や腰の中にあるので、始めの深さまでは許す
     const allowed = chain.map((joint) => {
       joint.bone.updateWorldMatrix(true, false);
@@ -559,7 +771,9 @@ export class SpringGrab {
   }
 
   releaseAll(vrm) {
-    for (const side of ["left", "right"]) this.release(vrm, side);
+    for (const side of [...this._grabs.get(vrm)?.keys() ?? []]) {
+      this.release(vrm, side);
+    }
   }
 
   /** プロジェクトに保存する形。掴んでいなければ undefined */
@@ -567,7 +781,11 @@ export class SpringGrab {
     const out = {};
     for (const [side, grab] of this._grabs.get(vrm) ?? []) {
       out[side] = {
-        items: grab.items.map((item) => item.data),
+        mode: grab.mode,
+        chain: grab.chain,
+        start: grab.start,
+        normal: grab.normal,
+        items: grab.items.map((item) => this._saveItem(vrm, item)),
         fingers: grab.fingers?.map(({ node, base, held }) => ({
           node: node.name,
           base: base.toArray(),
@@ -578,10 +796,26 @@ export class SpringGrab {
     return Object.keys(out).length ? out : undefined;
   }
 
+  /** 保存する形(モデルの座標)にする。頭などが動いていても、今の位置で保存する */
+  _saveItem(vrm, item) {
+    const { support } = item;
+    if (!support) return item.data;
+    vrm.scene.updateMatrixWorld(true);
+    support.frame.updateWorldMatrix(true, false);
+    const local = (v) =>
+      vrm.scene.worldToLocal(v.clone().applyMatrix4(support.frame.matrixWorld))
+        .toArray();
+    return {
+      ...item.data,
+      anchor: local(support.anchor),
+      start: local(support.start),
+    };
+  }
+
   restore(vrm, manager, saved) {
-    for (const side of ["left", "right"]) {
-      if (!saved?.[side]) continue;
-      const grab = { items: [], fingers: null };
+    for (const side of Object.keys(saved ?? {})) {
+      const { mode, chain, start, normal } = saved[side];
+      const grab = { items: [], fingers: null, mode, chain, start, normal };
       if (manager && saved[side].items.length) {
         grab.surface = this._obstacles(vrm, side);
       }

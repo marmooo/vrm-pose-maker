@@ -1950,7 +1950,18 @@ void main()`,
    */
   bodyCapsules(vrm) {
     const scale = new THREE.Vector3();
-    const capsules = this._measureBodyCapsules(vrm, GRAB_SEGMENTS).map((s) => ({
+    // 肌の頂点から測るので重い(20ms ほど)。ドラッグ中に毎回測らないよう、少しの間は測った結果(ボーン座標)を使い回す
+    this._capsuleSpecs ??= new WeakMap();
+    const now = performance.now();
+    let cached = this._capsuleSpecs.get(vrm);
+    if (!cached || now - cached.at > 2000) {
+      cached = {
+        at: now,
+        specs: this._measureBodyCapsules(vrm, GRAB_SEGMENTS),
+      };
+      this._capsuleSpecs.set(vrm, cached);
+    }
+    const capsules = cached.specs.map((s) => ({
       bone: s.bone,
       a: s.bone.localToWorld(s.head.clone()),
       b: s.bone.localToWorld(s.tail.clone()),
