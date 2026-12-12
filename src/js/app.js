@@ -1299,11 +1299,21 @@ class App {
     const vrm = this._vrm;
     const grab = vrm && this._grab.get(vrm, side);
     if (!grab) return;
-    reachArm(
-      vrm,
-      side,
-      this._grab.constrain(vrm, side, point),
-    );
+    // 肘を振って、腕が肌にめり込まない向きを選ぶ。それでも足りなければ、手の目標を外へずらす
+    const cost = this._grab.armProbe(vrm, side);
+    const want = point.clone(), out = {};
+    let extra = 0;
+    for (let i = 0; i < 3; i++) {
+      reachArm(vrm, side, this._grab.constrain(vrm, side, want, extra), null, {
+        cost,
+        swing: grab.swing,
+        out,
+      });
+      grab.swing = out.swing;
+      if (!out.push || out.depth < 0.003) break;
+      want.add(out.push);
+      extra = 0.04;
+    }
   }
 
   _syncGrabUi() {

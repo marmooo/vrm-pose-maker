@@ -13,6 +13,11 @@ const GATHER = 0.6; // 掴んだ点を、手のひらの中心へ寄せる割合
 const PALM_MARGIN = 0.015; // 引くとき、手のひらの中心を体の表面から離す距離(m)
 const STRAND_MARGIN = 0.005; // 同じく、掴んだ毛束・布の関節を離す距離(m)
 const SUPPORT_NEAR = 0.07; // 「下に入れる」で、目標点からこの距離(m)以内を通る髪・服を、まとめて載せる
+// 腕のどこを肌から離すか(肘から手首への割合と、離す距離(m)=腕の太さ)
+const UPPER_CLEAR = [[0.5, 0.045], [0.8, 0.04]]; // 上腕(肩から肘へ)
+const FORE_CLEAR = [[0, 0.04], [0.33, 0.032], [0.66, 0.028], [1, 0.025]]; // 前腕(肘から手首へ)
+const SWING_STEP = 0.35, SWING_MAX = 5; // 肘を、肩と手を結ぶ軸のまわりに振る刻み(rad)と、片側の段数
+const SWING_COST = 0.004; // 振った量(rad)あたりの罰。めり込まないなら、標準の肘の向きのままにする
 const SUPPORT_CLEAR = 0.02; // 載せた髪を、手の面から離す距離(m)(手の厚みと髪の厚み)
 
 /** 手の鎖の名前から、掴む・下に入れるの状態を入れる場所の名前(left / right) */
@@ -91,9 +96,11 @@ function rotateWorld(node, delta) {
  * 腕(上腕・前腕・手)だけを動かして、手のひらを point に置く。体幹や足は動かさない。
  * @param {{normal:THREE.Vector3, axis:THREE.Vector3|null}|null} surface
  *   面に当てるときは、面の向きと、細長いものの長い向き。省くと、手は前腕の向きのまま
+ * @param {{cost:(shoulder,elbow,wrist)=>{depth:number,push:THREE.Vector3|null}, swing:number, out:object}|null} opts
+ *   cost を渡すと、肘を軸のまわりに振って、いちばんめり込みが浅い向きを選ぶ(swing は前回の振り。結果は out へ)
  * @returns {number} 手のひらと point の距離(届かなければ大きい)
  */
-export function reachArm(vrm, side, point, surface = null) {
+export function reachArm(vrm, side, point, surface = null, opts = null) {
   const node = (name) => vrm.humanoid.getNormalizedBoneNode(`${side}${name}`);
   const upper = node("UpperArm"), lower = node("LowerArm");
   const hand = node("Hand"), finger = node("MiddleProximal");
@@ -162,13 +169,40 @@ export function reachArm(vrm, side, point, surface = null) {
   direction.normalize();
   // (後ろへ引きすぎると、腰の前に手を置くとき、腕が胴にめり込む)
   const pole = outward.clone()
-    .addScaledVector(front, -0.4).addScaledVector(up, -0.2);
+    .addScaledVector(front, -0.4)
+    .addScaledVector(up, -0.2);
   pole.addScaledVector(direction, -pole.dot(direction)).normalize();
   const x = (a * a - b * b + distance * distance) / (2 * distance);
-  const elbow = shoulder.clone()
-    .addScaledVector(direction, x)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, a * a - x * x)));
+  const height = Math.sqrt(Math.max(0, a * a - x * x));
   const end = shoulder.clone().addScaledVector(direction, distance);
+  const elbowAt = (angle) =>
+    shoulder.clone().addScaledVector(direction, x)
+      .addScaledVector(pole.clone().applyAxisAngle(direction, angle), height);
+  let elbow;
+  if (opts?.cost) {
+    // 手(と肩)の場所は決まっていても、肘は軸のまわりに振れる。振る向きごとに、骨を動かさずに計算で
+    // 腕(上腕・前腕)の肌へのめり込みを調べ、いちばん浅いものを選ぶ(前の向きに近いほうを少し好む)
+    const prev = opts.swing ?? 0;
+    const wristAt = (e) => e.clone().lerp(end, surface ? 1 : forearm / b);
+    let best = null;
+    const angles = new Set([prev, prev - 0.15, prev + 0.15]);
+    for (let k = -SWING_MAX; k <= SWING_MAX; k++) angles.add(k * SWING_STEP);
+    for (const angle of angles) {
+      const e = elbowAt(angle);
+      const c = opts.cost(shoulder, e, wristAt(e));
+      const score = c.depth + SWING_COST * Math.abs(angle) +
+        0.002 * Math.abs(angle - prev);
+      if (!best || score < best.score) best = { score, angle, e, ...c };
+    }
+    elbow = best.e;
+    if (opts.out) {
+      opts.out.swing = best.angle;
+      opts.out.depth = best.depth;
+      opts.out.push = best.push;
+    }
+  } else {
+    elbow = elbowAt(0);
+  }
   const aim = (n, from, to) =>
     rotateWorld(
       n,
@@ -219,6 +253,90 @@ function pushOut(capsules, point, margin) {
     if (!moved) break;
   }
   return point;
+}
+
+const SKIN_CELL = 0.05; // 肌の頂点を入れる格子の大きさ(m)
+
+/** 肌の頂点を、格子(セル → 頂点の座標の列)に入れる。近くの頂点を、全部は見ずに探せる */
+function skinGrid(vrm, side) {
+  const cell = SKIN_CELL * vrm.scene.scale.x;
+  const grid = new Map();
+  for (const q of skinPoints(vrm, side)) {
+    const key = cellKey(
+      Math.floor(q.x / cell),
+      Math.floor(q.y / cell),
+      Math.floor(q.z / cell),
+    );
+    let list = grid.get(key);
+    if (!list) grid.set(key, list = []);
+    list.push(q);
+  }
+  return { grid, cell };
+}
+
+function cellKey(i, j, k) {
+  return (i + 4096) * 67108864 + (j + 4096) * 8192 + (k + 4096);
+}
+
+/** p から radius(セルの大きさ以下)以内にある、いちばん近い肌の頂点。なければ null */
+function nearestSkin(grid, cell, p, radius) {
+  const i = Math.floor(p.x / cell),
+    j = Math.floor(p.y / cell),
+    k = Math.floor(p.z / cell);
+  let best = radius * radius, point = null;
+  for (let di = -1; di <= 1; di++) {
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let dk = -1; dk <= 1; dk++) {
+        const list = grid.get(cellKey(i + di, j + dj, k + dk));
+        if (!list) continue;
+        for (const q of list) {
+          const d = q.distanceToSquared(p);
+          if (d < best) {
+            best = d;
+            point = q;
+          }
+        }
+      }
+    }
+  }
+  return point ? { point, distance: Math.sqrt(best) } : null;
+}
+
+/** 体の肌の頂点(ワールド座標)。掴んでいる腕自身の肌は除く。カプセルより実際の形に近い */
+function skinPoints(vrm, side) {
+  const arm = new Set();
+  vrm.humanoid.getRawBoneNode(`${side}UpperArm`)?.traverse((n) => arm.add(n));
+  const out = [];
+  const v = new THREE.Vector3();
+  vrm.scene.updateMatrixWorld(true);
+  vrm.scene.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.visible) return;
+    const names = [o.material].flat().map((m) => m?.name ?? "").join();
+    if (!/skin/i.test(names) || /hair|cloth|eye|brow|lash/i.test(o.name)) {
+      return;
+    }
+    o.skeleton.update();
+    const position = o.geometry.attributes.position;
+    const { skinIndex, skinWeight } = o.geometry.attributes;
+    for (let i = 0; i < position.count; i += 2) {
+      if (skinIndex) {
+        let best = 0;
+        for (let k = 1; k < 4; k++) {
+          if (
+            skinWeight.getComponent(i, k) > skinWeight.getComponent(i, best)
+          ) {
+            best = k;
+          }
+        }
+        if (arm.has(o.skeleton.bones[skinIndex.getComponent(i, best)])) {
+          continue;
+        }
+      }
+      o.getVertexPosition(i, v);
+      out.push(v.clone().applyMatrix4(o.matrixWorld));
+    }
+  });
+  return out;
 }
 
 /**
@@ -535,10 +653,57 @@ export class SpringGrab {
   }
 
   /**
+   * 掴んでいる腕の、肌へのめり込みを調べる関数(reachArm の cost 用)。
+   * 腕は肩・肘・手首の位置で決まるので、骨を動かさずに、腕の上の点から肌の頂点までの距離を見る。
+   * 肌の頂点は掴み始めに一度だけ集めて、格子に入れておく(体幹は動かさないので、そのまま使える)。
+   */
+  armProbe(vrm, side) {
+    const grab = this.get(vrm, side);
+    if (!grab) return null;
+    grab.skin ??= skinGrid(vrm, side);
+    const { grid, cell } = grab.skin;
+    if (!grid.size) return null;
+    const scale = vrm.scene.scale.x;
+    const p = new THREE.Vector3();
+    return (shoulder, elbow, wrist) => {
+      let depth = 0, push = null;
+      const probe = (from, to, list) => {
+        for (const [t, margin] of list) {
+          p.copy(from).lerp(to, t);
+          const near = nearestSkin(grid, cell, p, margin * scale);
+          if (near && margin * scale - near.distance > depth) {
+            depth = margin * scale - near.distance;
+            push = p.clone().sub(near.point).normalize().multiplyScalar(depth);
+          }
+          // 肌から遠いほど体の奥まで入っているときは、肌の頂点では見つからない。体のカプセルでも見る
+          const body = grab.surface;
+          if (!body?.length) continue;
+          let d = Infinity;
+          for (const c of body) {
+            const v = capsuleDistance(c, p);
+            if (v < d) {
+              d = v;
+              _d.copy(p).sub(_near);
+            }
+          }
+          const inside = margin * scale * 0.7 - d;
+          if (inside > depth && _d.lengthSq() > 1e-10) {
+            depth = inside;
+            push = _d.clone().normalize().multiplyScalar(depth);
+          }
+        }
+      };
+      probe(shoulder, elbow, UPPER_CLEAR);
+      probe(elbow, wrist, FORE_CLEAR);
+      return { depth, push };
+    };
+  }
+
+  /**
    * 掴んでいる手のひらを want へ動かしたいとき、実際に動かせる位置。
    * 掴んだ揺れ物の長さより遠くへは行かず、体の表面は通り抜けない(表面に沿ってすべる)。
    */
-  constrain(vrm, side, want) {
+  constrain(vrm, side, want, extra = 0) {
     const grab = this.get(vrm, side);
     const item = grab?.items[0];
     const palm = palmCenter(vrm, side, new THREE.Vector3());
@@ -549,7 +714,9 @@ export class SpringGrab {
       grab.surface = this._obstacles(vrm, side);
     }
     grab.pulledAt = now;
-    const { root, length } = this._reach(item);
+    const { root, length: reach } = this._reach(item);
+    // 腕がめり込むときは、髪の長さより少しだけ遠くまで許す(髪より体の貫通を優先する)
+    const length = reach + extra;
     const limit = (p) => {
       if (p.distanceTo(root) > length) {
         p.sub(root).setLength(length).add(root);
