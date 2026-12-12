@@ -3008,6 +3008,100 @@ export function bodyFromHit(vrm, hit, rayDirection) {
   return { bone, point: hit.point.clone(), normal };
 }
 
+const EYE_PART = /eye(?!line|lash|brow)|_eye$/i;
+const _eyeMesh = new WeakMap();
+/** 眼球のパーツ(白目・黒目・ハイライトなど)か。肌の穴の奥に凹んで付いている。まつ毛・まぶた・眉は、肌の上にあるので含めない */
+export function isEyeMesh(mesh) {
+  let is = _eyeMesh.get(mesh);
+  if (is === undefined) {
+    const materials = [mesh.material].flat();
+    is = !!mesh.isMesh && materials.some((m) => EYE_PART.test(m?.name ?? ""));
+    _eyeMesh.set(mesh, is);
+  }
+  return is;
+}
+
+const EYE_RING = [0.02, 0.035]; // 穴のまわりの肌を探す、穴の縁からの距離(m)
+const EYE_DEPTH = 0.05; // 穴の奥から、これ(m)以内にある肌の面だけ、穴のまわりの肌とみなす
+const _ring = new THREE.Raycaster();
+
+/**
+ * レイを飛ばし、当たりを近い順に返す。ただし、眼球のパーツ(肌の穴の奥にある)に当たったときは、そこに触れるのではなく、
+ * 穴のまわりの肌の面をそのまま延ばして穴をふさいだ所に当たったことにする(穴に指や腕を突っ込まない)。
+ * 口の中などは、そのまま。
+ * @param {THREE.Raycaster} raycaster
+ * @param {THREE.Object3D[]} meshes
+ */
+export function raycastFillingEyes(raycaster, meshes) {
+  const hits = raycaster.intersectObjects(meshes, false);
+  if (!hits.some((h) => isEyeMesh(h.object))) return hits;
+  const skin = meshes.filter((m) => !isEyeMesh(m));
+  const out = [];
+  for (const hit of hits) {
+    if (!isEyeMesh(hit.object)) {
+      out.push(hit);
+      continue;
+    }
+    const patch = eyePatch(raycaster.ray, hit, skin);
+    const same = patch &&
+      out.some((o) => Math.abs(o.distance - patch.distance) < 1e-4);
+    if (patch && !same) out.push(patch);
+  }
+  return out.sort((a, b) => a.distance - b.distance);
+}
+
+/** 眼球に当たったレイを、穴のまわりの肌(の面を延ばした平面)に当て直した当たり。まわりの肌が見つからなければ null */
+function eyePatch(ray, eyeHit, skin) {
+  const dir = ray.direction;
+  const u = new THREE.Vector3().crossVectors(
+    dir,
+    Math.abs(dir.y) > 0.9
+      ? new THREE.Vector3(1, 0, 0)
+      : new THREE.Vector3(0, 1, 0),
+  ).normalize();
+  const v = new THREE.Vector3().crossVectors(dir, u);
+  const found = [];
+  for (const radius of EYE_RING) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const through = eyeHit.point.clone()
+        .addScaledVector(u, Math.cos(a) * radius)
+        .addScaledVector(v, Math.sin(a) * radius);
+      _ring.set(ray.origin, through.sub(ray.origin).normalize());
+      const hit = _ring.intersectObjects(skin, false).find((h) =>
+        Math.abs(h.distance - eyeHit.distance) < EYE_DEPTH
+      );
+      if (hit) found.push(hit);
+    }
+  }
+  if (found.length < 3) return null;
+  const center = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const h of found) {
+    center.add(h.point);
+    if (h.face) {
+      n.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+      normal.add(n);
+    }
+  }
+  center.divideScalar(found.length);
+  if (normal.lengthSq() < 1e-9) return null;
+  normal.normalize();
+  const denominator = dir.dot(normal);
+  if (Math.abs(denominator) < 1e-3) return null;
+  const distance = center.clone().sub(ray.origin).dot(normal) / denominator;
+  if (distance <= 0) return null;
+  // 面と点は、いちばん近い肌のもの(どのボーンについているかや、面の向きを調べるのに使う)
+  const point = ray.at(distance, new THREE.Vector3());
+  const near = found.reduce((best, h) =>
+    h.point.distanceToSquared(point) < best.point.distanceToSquared(point)
+      ? h
+      : best
+  );
+  return { ...near, distance, point };
+}
+
 /**
  * レイの当たり(hit: three のレイキャストの結果)が、その腕(上腕・前腕・手・指)のメッシュかどうか。
  * 手のひらを置いた点を動かすとき、動かす対象の腕自身に当たって狂わないよう、その腕は無視するために使う。
@@ -3271,13 +3365,14 @@ export class IkManager {
     if (spine && e.spineBase) spine.quaternion.copy(e.spineBase);
     e.spineBase = spine?.quaternion.clone() ?? null;
     const before = nodes.map((n) => n.quaternion.clone());
-    let gap = this._reachWithArm(vrm, chain, e);
+    let gap = this._reachWithArm(vrm, chain, e, false);
     // 少し足りないだけなら、背骨を目標の側へ傾ける(最大 30°)
     for (let i = 0; spine && i < 10 && gap > 0.02 && gap < 0.2; i++) {
       this._leanTo(vrm, spine, e.target, THREE.MathUtils.degToRad(3));
-      gap = this._reachWithArm(vrm, chain, e);
+      gap = this._reachWithArm(vrm, chain, e, false);
     }
-    e.armOnly = gap <= ARM_ONLY_GAP;
+    // 腕だけだと手首が可動域を超えるなら、これまでの IK で解く(手首の可動域も守る)
+    e.armOnly = gap <= ARM_ONLY_GAP && !this._wristOver(vrm, chain);
     if (e.armOnly) {
       e.anchor = null;
       e.fingerBase = null;
@@ -3307,12 +3402,39 @@ export class IkManager {
   }
 
   /** 腕だけを動かして、手のひらを目標の面に置く。戻り値は、残った距離(m) */
-  _reachWithArm(vrm, chain, e) {
+  _reachWithArm(vrm, chain, e, clamp = true) {
     const point = e.target.clone().addScaledVector(e.normal, -SURFACE_OFFSET);
-    return reachArm(vrm, IK_CHAINS[chain].side, point, {
+    const gap = reachArm(vrm, IK_CHAINS[chain].side, point, {
       normal: e.normal,
       axis: null,
     }) / vrm.scene.scale.x;
+    // 手首が可動域を超えるなら、体幹を固定している間は、可動域の中へ収める
+    if (clamp) this._clampWrist(vrm, chain);
+    return gap;
+  }
+
+  /** 手首の向きが、可動域(bone-limits.json)を超えているか */
+  _wristOver(vrm, chain) {
+    const name = `${IK_CHAINS[chain].side}Hand`;
+    const node = vrm.humanoid.getNormalizedBoneNode(name);
+    const lim = getBoneLimit(name);
+    if (!node || !lim) return false;
+    const flip = vrm.meta?.metaVersion === "0" ? -1 : 1;
+    _fe.setFromQuaternion(node.quaternion, lim.order);
+    const tol = THREE.MathUtils.degToRad(2);
+    return ["x", "y", "z"].some((axis) => {
+      const v = _fe[axis] * (axis === "y" ? 1 : flip);
+      return v < lim[axis][0] - tol || v > lim[axis][1] + tol;
+    });
+  }
+
+  _clampWrist(vrm, chain) {
+    const name = `${IK_CHAINS[chain].side}Hand`;
+    const node = vrm.humanoid.getNormalizedBoneNode(name);
+    if (!node || !this._wristOver(vrm, chain)) return;
+    clampToLimit(node, name, vrm.meta?.metaVersion === "0" ? -1 : 1);
+    vrm.humanoid.update();
+    vrm.scene.updateMatrixWorld(true);
   }
 
   /** 追随を終える(離した)。手の点を取り直し、手のひらの回転を自分で決めていなければ、いちばん無理のない向きを選ぶ */

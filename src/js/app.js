@@ -20,7 +20,7 @@ import {
 } from "./bone-hierarchy.js";
 import { LightPanel } from "./light-panel.js";
 import { LightGizmo } from "./light-gizmo.js";
-import { IkManager, isArmHit } from "./ik.js";
+import { IkManager, isArmHit, isEyeMesh, raycastFillingEyes } from "./ik.js";
 import { longAxis, reachArm, slotOf, SpringGrab } from "./spring-grab.js";
 import { IkInput } from "./ik-input.js";
 import {
@@ -274,7 +274,10 @@ class App {
         const meshes = [];
         const add = (root) =>
           root.traverse((o) => {
-            if ((o.isMesh || o.isSkinnedMesh) && o.visible) meshes.push(o);
+            // 眼球のパーツは、肌の穴の奥にある。手がそこへ入り込まないよう、触れる面に入れない
+            if ((o.isMesh || o.isSkinnedMesh) && o.visible && !isEyeMesh(o)) {
+              meshes.push(o);
+            }
           });
         for (const m of this._models) add(m.vrm.scene);
         for (const root of this._objects.roots()) add(root);
@@ -1426,7 +1429,7 @@ class App {
       model.vrm.scene.traverse((o) => {
         if (o.isSkinnedMesh) meshes.push(o);
       });
-      const hits = ray.intersectObjects(meshes, false).filter((h) =>
+      const hits = raycastFillingEyes(ray, meshes).filter((h) =>
         !reject?.(h.point, h)
       );
       let hit = hits[0];

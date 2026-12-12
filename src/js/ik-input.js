@@ -11,7 +11,13 @@
  * 自分が使う入力だけ他へ伝えない。OrbitControls は、ボーン操作と同じく controls.enabled で止める。
  */
 import * as THREE from "three";
-import { bodyFromHit, IK_CHAINS, isArmHit, SURFACE_OFFSET } from "./ik.js";
+import {
+  bodyFromHit,
+  IK_CHAINS,
+  isArmHit,
+  raycastFillingEyes,
+  SURFACE_OFFSET,
+} from "./ik.js";
 
 export class IkInput {
   /**
@@ -154,7 +160,7 @@ export class IkInput {
       vrm.scene.traverse((o) => {
         if (o.isSkinnedMesh && o.visible) meshes.push(o);
       });
-      const hit = ray.intersectObjects(meshes, false)[0];
+      const hit = raycastFillingEyes(ray, meshes)[0];
       if (!hit) return; // モデルに当たらなければ、選び直せる(カメラの操作はそのまま通す)
       const from = bodyFromHit(vrm, hit, ray.ray.direction);
       // すね・足先は選べない(選び直せる)
