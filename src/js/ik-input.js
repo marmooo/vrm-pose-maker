@@ -180,6 +180,7 @@ export class IkInput {
       if (!placed) return;
       const had = this._ik.getTarget(vrm, chain);
       this._ik.setTarget(vrm, chain, placed.point, placed.normal);
+      if (this._cb.keepAsPlaced?.()) this._ik.keepAsPlaced(vrm, chain);
       if (!had) this._ik.applyPending(vrm, chain); // 置く前に選んでおいた部位を使う
       this._ik.preferArm(vrm, chain);
       this._cb.afterPlace?.();

@@ -15,7 +15,8 @@ import * as THREE from "three";
 import { getBoneLimit } from "./bone-limits.js";
 import { ContactIndex } from "./contact-index.js";
 import { planFootOnBody } from "./ik-foot-on-body.js";
-import { reachArm } from "./spring-grab.js";
+import { moveWithin } from "./body-collision.js";
+import { captureArm, reachArm } from "./spring-grab.js";
 
 /** 腕だけで解いたとき、手のひらと目標の距離(m)がこれ以下なら、届いたとみなす */
 const ARM_ONLY_GAP = 0.05;
@@ -3231,6 +3232,9 @@ export class IkManager {
       };
     }
     this._dropLegPlan(e);
+    e.hold = e.good = null; // 新しく置いたら、腕の姿勢を写し直す
+    e.holdSwing = undefined;
+    e.keepAsPlaced = false; // 仕上げで面に寄せるか(髪の上に置いたときは、寄せない)
     e.armOnly = !!extra.armOnly;
     e.target.copy(position);
     e.marker.position.copy(position);
@@ -3348,6 +3352,14 @@ export class IkManager {
     const hand = chain === "leftHand" || chain === "rightHand";
     // 髪などを載せている手は、体幹を動かさず、腕だけで解く(届かない分は、届く所まで)
     if (hand && e.normal && this._callbacks.trunkFixed?.(vrm, chain)) {
+      // まだ解き直していなければ、いまの姿勢を写し直す(置いたあとに姿勢が変わっていることがある)
+      if (!e.hold || !e.hold.moved) {
+        e.hold = captureArm(vrm, IK_CHAINS[chain].side);
+        if (e.hold) {
+          e.hold.at = e.target.clone();
+          e.good = { target: e.target.clone(), swing: e.hold.swing };
+        }
+      }
       e.armOnly = true;
       e.anchor = null;
       e.fingerBase = null;
@@ -3402,15 +3414,83 @@ export class IkManager {
   }
 
   /** 腕だけを動かして、手のひらを目標の面に置く。戻り値は、残った距離(m) */
-  _reachWithArm(vrm, chain, e, clamp = true) {
+  _reachWithArm(vrm, chain, e, clamp = true, retry = true) {
+    // 下に入れた直後(目標がまだ動いていない)は、いまの姿勢のまま。解き直すと、手首の向きが変わる
+    if (e.hold?.at && e.target.distanceToSquared(e.hold.at) < 1e-10) return 0;
+    const gap = this._solveArm(vrm, chain, e);
+    if (e.hold && !e.hold.bad) {
+      e.good = { target: e.target.clone(), swing: e.holdSwing };
+      e.hold.rejects = 0;
+    } else if (e.hold && retry && e.good) {
+      // 腕・手が体の中に入る姿勢は採らない。最後に問題なかった目標との間で、行けるところまで進める。
+      // 何度続けても進めないときは、いまの状態を基準にして、動かせなくなるのを防ぐ
+      const goal = e.target.clone();
+      e.hold.rejects = (e.hold.rejects ?? 0) + 1;
+      // 最初から深く入っていた姿勢だけ、動かせなくなるのを避けるために、基準を取り直す(浅いときは、押し続けても通さない)
+      if (e.hold.rejects >= 6 && e.hold.inside > 0.02) {
+        e.hold.inside = e.hold.insideNow;
+        e.hold.rejects = 0;
+        e.hold.bad = false;
+        e.good = { target: goal, swing: e.holdSwing };
+        return gap;
+      }
+      const near = moveWithin(e.good.target, goal, (p) => {
+        e.target.copy(p);
+        e.holdSwing = e.good.swing;
+        this._solveArm(vrm, chain, e);
+        return !e.hold.bad;
+      }, 3);
+      e.target.copy(near);
+      e.holdSwing = e.good.swing;
+      this._solveArm(vrm, chain, e);
+      e.hold.bad = false;
+      e.marker?.position.copy(e.target);
+      return gap;
+    }
+    // 手首が可動域を超えるなら、体幹を固定している間は、可動域の中へ収める
+    if (clamp && !e.hold) this._clampWrist(vrm, chain);
+    return gap;
+  }
+
+  /** 腕を目標へ合わせる(1回分)。体の中に入ったかを e.hold.bad に記録する */
+  _solveArm(vrm, chain, e) {
     const point = e.target.clone().addScaledVector(e.normal, -SURFACE_OFFSET);
     const gap = reachArm(vrm, IK_CHAINS[chain].side, point, {
       normal: e.normal,
       axis: null,
-    }) / vrm.scene.scale.x;
-    // 手首が可動域を超えるなら、体幹を固定している間は、可動域の中へ収める
-    if (clamp) this._clampWrist(vrm, chain);
+    }, e.hold ? this._holdOpts(vrm, chain, e) : null) / vrm.scene.scale.x;
+    if (!e.hold) return gap;
+    e.hold.moved = true;
+    const out = this._holdOut;
+    this._holdOut = null;
+    if (out?.swing === undefined) {
+      e.hold.bad = false;
+      return gap;
+    }
+    e.holdSwing = out.swing;
+    const side = IK_CHAINS[chain].side;
+    const inside = Math.max(
+      out.inside ?? 0,
+      (this._callbacks.getHandInside?.(vrm, side) ?? 0) - 0.015,
+    );
+    e.hold.insideNow = inside;
+    e.hold.inside = Math.min(e.hold.inside ?? Infinity, inside);
+    e.hold.bad = inside > e.hold.inside + 0.004;
     return gap;
+  }
+
+  /** 下に入れた手の腕(肘の向き・手の向きは保つ。体にめり込むときだけ肘を振る) */
+  _holdOpts(vrm, chain, e) {
+    const side = IK_CHAINS[chain].side;
+    const cost = this._callbacks.getArmProbe?.(vrm, side);
+    if (!cost) return { hold: e.hold };
+    const out = {};
+    const handCost = this._callbacks.getHandProbe?.(vrm, side);
+    const opts = { hold: e.hold, cost, swing: e.holdSwing, out, handCost };
+    // reachArm が結果を out に書く。次の回のために覚える
+    opts.out = out;
+    this._holdOut = out;
+    return opts;
   }
 
   /** 手首の向きが、可動域(bone-limits.json)を超えているか */
@@ -3839,6 +3919,12 @@ export class IkManager {
   }
 
   /** ドラッグ中の移動(UI の更新はしない)。normal を渡せば、手のひらの向きも更新する(指の向きの基準は、新しい面へ落とし直す) */
+  /** いま置いた目標を、仕上げで面に寄せない(髪の上に置いたとき) */
+  keepAsPlaced(vrm, chain) {
+    const e = this._chains(vrm)?.[chain];
+    if (e) e.keepAsPlaced = true;
+  }
+
   moveTarget(vrm, chain, position, normal = undefined) {
     const e = this._chains(vrm)?.[chain];
     if (!e) return;
@@ -3849,6 +3935,15 @@ export class IkManager {
     }
     this._dropLegPlan(e);
     e.armOnly = !!normal && !!this._callbacks.trunkFixed?.(vrm, chain);
+    // 髪を載せた手は、動かす前の肘と手の向きのまま動かす(姿勢が大きく変わらないように)
+    if (!e.armOnly) e.hold = e.holdSwing = e.good = null;
+    else if (!e.hold) {
+      e.hold = captureArm(vrm, IK_CHAINS[chain].side);
+      if (e.hold) {
+        e.hold.at = e.target.clone();
+        e.good = { target: e.target.clone(), swing: e.hold.swing };
+      }
+    }
     e.target.copy(position);
     e.marker.position.copy(position);
     e.anchor = null; // 動かしている間は、体にはつけない(離したときにつけ直す)。自分の足だけは例外(下)
@@ -4406,6 +4501,8 @@ export class IkManager {
       reattach();
       this._callbacks.onChange?.();
     };
+    // 髪の上に置いたときは、面に寄せない(髪は動くので、寄せると、髪を避けて肌まで沈む)
+    if (e.keepAsPlaced) return finish();
     // 足を残して解く目標は、寄せない(体の当たりで数 cm 残るときに寄せると、目標だけが靴の中へ進み、解き直しを繰り返す)
     if (!e.normal || e.part === "fingers" || this._plantedNow(vrm, e)) {
       return finish();

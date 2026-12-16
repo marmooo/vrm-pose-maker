@@ -88,6 +88,9 @@ const IK_UI_CHAINS = [
 // 手のひらでは触れない部位(握れない。面の上での回転も決めない)
 const NON_PALM_PARTS = ["fingers", "elbow", "forearm"];
 
+// 髪の上に手を置くとき、髪の表面から離す距離(m)
+const HAIR_TOP_CLEAR = 0.02;
+
 class App {
   constructor() {
     this._vrm = null;
@@ -223,6 +226,15 @@ class App {
     );
     this._ik = new IkManager(this._scene.scene, {
       getBodySurface: (vrm) => this._scene.getBodySurface(vrm),
+      getArmProbe: (vrm, side) =>
+        this._grab.get(vrm, side)?.mode === "support"
+          ? this._grab.armProbe(vrm, side)
+          : null,
+      getHandProbe: (vrm, side) =>
+        this._grab.get(vrm, side)?.mode === "support"
+          ? this._grab.handProbe(vrm, side)
+          : null,
+      getHandInside: (vrm, side) => this._grab.handInsideDepth(vrm, side),
       getLowestY: (vrm) => this._scene.bodyLowestY(vrm),
       getOtherVrms: (vrm) =>
         this._models.map((m) => m.vrm).filter((v) => v !== vrm),
@@ -298,6 +310,7 @@ class App {
         this._grab.constrainSupport(this._vrm, chain, point),
       beforePlace: (p) => this._beforePlace(p),
       afterPlace: () => this._afterPlace(),
+      keepAsPlaced: () => this._takeKeep(),
       onGrabPull: (side, point) => this._pullGrab(side, point),
       onPlacingChange: () => this._syncIkUi(),
     });
@@ -308,6 +321,12 @@ class App {
       requestAnimationFrame(updateHandles);
     };
     updateHandles();
+    // 下に入れている手の指が体にめり込んだら、毎フレーム、少しずつ手の目標を外へずらす
+    const relieve = () => {
+      this._relieveSupport();
+      requestAnimationFrame(relieve);
+    };
+    relieve();
 
     // ライト編集パネル(シーン共通。モデルには依存しない)
     this._lightPanel = new LightPanel(this._lightControls, this._scene, {
@@ -1316,6 +1335,23 @@ class App {
     }
   }
 
+  _relieveSupport() {
+    const vrm = this._vrm;
+    if (!vrm) return;
+    for (const chain of ["leftHand", "rightHand"]) {
+      const push = this._grab.handPush(vrm, slotOf(chain));
+      const target = push && this._ik.getTarget(vrm, chain);
+      if (!target) continue;
+      if (push.length() > 0.01) push.setLength(0.01);
+      this._ik.moveTarget(
+        vrm,
+        chain,
+        target.position.clone().add(push),
+        target.normal ?? undefined,
+      );
+    }
+  }
+
   _syncGrabUi() {
     document.querySelectorAll("[data-support]").forEach((btn) => {
       const chain = btn.dataset.support;
@@ -1432,6 +1468,19 @@ class App {
 
   /** レイが当たる一番手前の表面の点と向き(オブジェクトとモデルが対象)。IK の目標点の指定に使う。 */
   _pickSurfacePoint(ray, reject = null) {
+    // 同じ所をもう一度クリックしたときは、覚えておいた髪の上・下の候補をそのまま使う
+    if (this._placeFixed) {
+      const fixed = this._placeFixed;
+      this._placeFixed = null;
+      this._placeHair = true;
+      // 髪の上は、髪の表面から手の厚みの分だけ浮かせる(手が髪を押しのけて、肌まで沈まないように)
+      const lift = fixed.over ? HAIR_TOP_CLEAR : 0;
+      this._placeKeep = !!fixed.over;
+      return {
+        point: fixed.point.clone().addScaledVector(fixed.normal, lift),
+        normal: fixed.normal.clone(),
+      };
+    }
     let best = this._objects.pickPoint(ray, reject);
     let bestDist = best ? best.point.distanceTo(ray.ray.origin) : Infinity;
     for (const model of this._models) {
@@ -1447,15 +1496,26 @@ class App {
       // 髪・服(揺れもの)に当たったとき: 上(髪の表面)か、下(髪の下の体)かを選べる
       const manager = this._scene.springManager(model.vrm);
       const spring = (h) => !!this._grab.pick(manager, h);
+      const surface = (h) => {
+        const normal = h.face
+          ? h.face.normal.clone().transformDirection(h.object.matrixWorld)
+          : new THREE.Vector3(0, 1, 0);
+        if (normal.dot(ray.ray.direction) > 0) normal.negate();
+        return { point: h.point.clone(), normal };
+      };
       this._placeHair = spring(hit);
-      if (this._placeHair && this._placeUnder) {
-        hit = hits.find((h) => h.distance > hit.distance && !spring(h)) ?? hit;
-      }
-      const normal = hit.face
-        ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
-        : new THREE.Vector3(0, 1, 0);
-      if (normal.dot(ray.ray.direction) > 0) normal.negate();
-      best = { point: hit.point.clone(), normal };
+      // 髪の上と下の両方の候補を覚えておく(手を置くと髪が避けて、同じ所をもう一度クリックしても、髪に当たらなくなる)
+      const under = this._placeHair
+        ? hits.find((h) => h.distance > hit.distance && !spring(h))
+        : null;
+      this._placeChoices = this._placeHair
+        ? {
+          over: { ...surface(hit), over: true },
+          under: under ? surface(under) : null,
+        }
+        : null;
+      if (this._placeHair && this._placeUnder) hit = under ?? hit;
+      best = surface(hit);
       bestDist = hit.distance;
     }
     return best;
@@ -1464,18 +1524,25 @@ class App {
   /** 場所を指定でクリックしたとき: 同じ所を続けてクリックすると、髪の上と下を切り替える */
   _beforePlace(p) {
     const last = this._placeLast;
-    const same = last && this._placeHair &&
+    const same = last && this._placeChoices &&
       Math.hypot(p.clientX - last.x, p.clientY - last.y) < 12;
     this._placeUnder = same ? !this._placeUnder : false;
+    this._placeFixed = same
+      ? this._placeChoices[this._placeUnder ? "under" : "over"]
+      : null;
+    if (!same) this._placeChoices = null;
     this._placeLast = { x: p.clientX, y: p.clientY };
   }
 
+  /** 髪の上に置いたばかりか(一度だけ true)。仕上げで面に寄せないために使う */
+  _takeKeep() {
+    const keep = !!this._placeKeep;
+    this._placeKeep = false;
+    return keep;
+  }
+
   _afterPlace() {
-    if (!this._placeHair) return;
-    this._showToast(
-      tr(this._placeUnder ? "place.002" : "place.001"),
-      "secondary",
-    );
+    // (上か下かは、見ればわかるので、メッセージは出さない)
   }
 
   _syncGroundContactUi() {
