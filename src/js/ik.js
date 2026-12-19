@@ -1641,6 +1641,7 @@ function prepare(vrm, goals, bodySurface = null) {
       if (byBone.has(key)) continue; // 体幹は、鎖どうしで共有する
       const limit = getBoneLimit(j.bone);
       if ((j.hipBend || j.hipMove) && !captureHipBend(vrm)) continue; // 脚がつながっていないモデルは、腰を使わない
+      if ((j.hipBend || j.hipMove) && goal.lockHips) continue; // 腰を固定して解く(触れる脚の目標が、動かない)
       if ((j.hipBend || j.hipMove) && goal.ownBody && spec.foot) continue; // 自分の体に付けた足の目標は、腰を動かしても近づかない(目標ごと動く)
       if (j.hipBend || j.hipMove) hipBendState.get(node).rigidFeet = planted;
       if (j.hipMove) {
@@ -5558,17 +5559,38 @@ export class IkManager {
       vrm.scene.updateMatrixWorld(true);
     };
     // 解の悪さ(m): 目標との距離、体への入り込み、足の傾き、床の下に入った深さ
-    const solve = (gs = goals) => {
+    const solve = (loose = false, locked = false) => {
+      const gs = active.map(([chain, e]) => {
+        const g = { ...this._goal(chain, e), planted: isPlanted(e) };
+        const x = locked ? { ...g, lockHips: true } : g;
+        return loose ? { ...x, target: { position: g.target.position } } : x;
+      });
       const results = solveChains(vrm, gs, surfaces);
       if (!results) return Infinity;
       vrm.humanoid.update();
       vrm.scene.updateMatrixWorld(true);
+      // 触れる脚は、腰の動きで一緒に動く。解いた目標は古いので、動いた目標に対する、手の本当の誤差で比べる
+      for (const [, e] of active) this._followAnchor(e);
+      const miss = active.map(([chain, e], i) => {
+        if (!e.handPoints || e.part === "fingers") return results[i].posErr;
+        const node = vrm.humanoid.getNormalizedBoneNode(IK_CHAINS[chain].end);
+        let d = Infinity;
+        for (let k = 0; k < e.handPoints.length; k += 3) {
+          _hv1.set(e.handPoints[k], e.handPoints[k + 1], e.handPoints[k + 2])
+            .applyMatrix4(node.matrixWorld);
+          d = Math.min(d, _hv1.distanceTo(e.target));
+        }
+        return d;
+      });
       const low = this._callbacks.getLowestY?.(vrm) ?? null;
       const under = low === null ? 0 : Math.max(0, floorOf(vrm) - low - 0.005);
       const twist = hasHip
         ? hipBendState.get(hips).legs.reduce((m, l) => Math.max(m, l.over), 0)
         : 0;
-      return results.reduce((m, r) => Math.max(m, r.posErr + 2 * r.depth), 0) +
+      return results.reduce(
+        (m, r, i) => Math.max(m, miss[i] + 2 * r.depth),
+        0,
+      ) +
         under + twist;
     };
     // ドラッグ中は、今の姿勢から解くだけにする(初期姿勢の総当たりは、離してから)
@@ -5592,8 +5614,11 @@ export class IkManager {
         best: save(),
       };
       jobs.set(vrm, job);
-    } else if (job.next < PLAN_SEEDS.length) {
-      const [bend, drop, back, out] = PLAN_SEEDS[job.next++];
+    } else if (job.next < 2 * PLAN_SEEDS.length) {
+      // 前半は腰も動かして解き、後半は、各初期値の腰のまま固定して解く(触れる脚の目標が動かないので、確実に詰められる)
+      const locked = job.next >= PLAN_SEEDS.length;
+      const [bend, drop, back, out] =
+        PLAN_SEEDS[job.next++ % PLAN_SEEDS.length];
       // 初期値: 体幹を戻し、腰を前屈・しゃがみの形にして(脚は、足を残したまま腰から決まる)、腕を目標へ向ける
       for (const [chain, e] of active) {
         for (const j of specFor(vrm, chain, e.part).joints) {
@@ -5620,19 +5645,17 @@ export class IkManager {
         }
         this._aimArm(vrm, spec, aim);
       }
-      const score = solve();
+      const score = solve(false, locked);
       if (score < job.score) Object.assign(job, { score, best: save() });
     }
     load(job.best);
-    if (hasHip && job.score > PLAN_DONE && job.next < PLAN_SEEDS.length) {
+    if (hasHip && job.score > PLAN_DONE && job.next < 2 * PLAN_SEEDS.length) {
       job.pose = posed();
       return true;
     }
     // まだ少し届かないときは、手のひらの向きを問わずに、位置だけを詰める
     if (job.score > PLAN_DONE) {
-      const score = solve(
-        goals.map((g) => ({ ...g, target: { position: g.target.position } })),
-      );
+      const score = solve(true);
       if (score >= job.score) load(job.best);
     }
     jobs.delete(vrm);
