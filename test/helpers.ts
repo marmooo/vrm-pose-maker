@@ -7,7 +7,15 @@
 import * as THREE from "three";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { createGLTFLoader } from "../src/js/gltf-loader.js";
-import { getEndPoint, IkManager } from "../src/js/ik.js";
+import {
+  armSegments,
+  collectHandPoints,
+  getEndPoint,
+  IK_CHAINS,
+  IkManager,
+  isEyeMesh,
+} from "../src/js/ik.js";
+import { SceneManager } from "../src/js/scene.js";
 import { GroundContact } from "../src/js/ground-contact.js";
 
 const VRM_DIR = new URL("../src/vrm/", import.meta.url);
@@ -39,6 +47,23 @@ export async function loadVrm(file: string) {
   return vrm;
 }
 
+/** 腕の太さ: armSegments の半径(顔の選択用で太め)に掛ける割合。0 なら、骨の中心線だけが体の内側に入っていないかを見る(太さに左右されない) */
+const ARM_TUBE = Number(Deno.env.get("ARM_TUBE") ?? 0);
+
+/** 骨 → その先の骨(部位の長さを決める。表面の点を骨に沿った範囲で選ぶのに使う) */
+const CHILD_BONE: Record<string, string> = {
+  Hips: "Spine",
+  Spine: "Chest",
+  Chest: "Neck",
+  Neck: "Head",
+  UpperLeg: "LowerLeg",
+  LowerLeg: "Foot",
+  Foot: "Toes",
+  UpperArm: "LowerArm",
+  LowerArm: "Hand",
+  Shoulder: "UpperArm",
+};
+
 /** 骨 → その先の骨(中ほどの点を選ぶため) */
 const NEXT_BONE: Record<string, string> = {
   UpperLeg: "LowerLeg",
@@ -50,7 +75,20 @@ const NEXT_BONE: Record<string, string> = {
 /** IK と接地だけを持つ、小さな実行環境 */
 export function createRig(vrm: any, { ground = true } = {}) {
   const contact = new GroundContact(vrm);
+  // 体の表面の当たり判定は、アプリ(SceneManager)と同じ作り方を使う。画面は要らないので、メソッドだけ借りる
+  const surfaceHost: any = Object.create(SceneManager.prototype);
+  surfaceHost._bodySurfaces = new WeakMap();
   const callbacks = {
+    getBodySurface: () => surfaceHost.getBodySurface(vrm),
+    getContactMeshes: () => {
+      const meshes: THREE.Object3D[] = [];
+      vrm.scene.traverse((o: any) => {
+        if ((o.isMesh || o.isSkinnedMesh) && o.visible && !isEyeMesh(o)) {
+          meshes.push(o);
+        }
+      });
+      return meshes;
+    },
     getLowestY: () => {
       vrm.scene.updateMatrixWorld(true);
       return contact.lowestY();
@@ -157,6 +195,146 @@ export function createRig(vrm: any, { ground = true } = {}) {
       );
       ik.beginFollow(vrm, "body");
       ik.endFollow(vrm, "body");
+    },
+    /**
+     * 手・足の目標を、体の表面の点に置く(キャンバスをクリックするのと同じ流れ)。
+     * 置いたあと、IK が落ち着くまで回す。
+     */
+    async touch(
+      chain: string,
+      point: THREE.Vector3,
+      normal: THREE.Vector3,
+      frames = 80,
+    ) {
+      const had = ik.getTarget(vrm, chain);
+      ik.setTarget(vrm, chain, point, normal);
+      if (!had) ik.applyPending(vrm, chain);
+      ik.preferArm(vrm, chain);
+      ik.beginFollow(vrm, chain);
+      ik.endFollow(vrm, chain);
+      // 置いたあとの「面に寄せる仕上げ」は、setTimeout で少しずつ進む(アプリでは表示のフレームの合間に動く)
+      for (let i = 0; i < 16; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+        this.run(2);
+      }
+      this.run(frames);
+    },
+    /** いまの目標の点と面の向き。体の部位に付いた目標は、体が動けば一緒に動くので、置いた位置とは限らない */
+    currentTarget(chain: string) {
+      const e = ik._chains(vrm)?.[chain];
+      return e
+        ? {
+          point: e.target.clone() as THREE.Vector3,
+          normal: (e.normal ?? new THREE.Vector3(0, 1, 0))
+            .clone() as THREE.Vector3,
+        }
+        : null;
+    },
+    /** 手(や足)の接触点と、目標点との距離(m) */
+    reachError(chain: string, target: THREE.Vector3, part = "center") {
+      vrm.scene.updateMatrixWorld(true);
+      return getEndPoint(vrm, chain, part)!.position.distanceTo(target);
+    },
+    /**
+     * 手(のひら側)のメッシュの点と、目標点・面の関係。
+     * dist: 目標にいちばん近い手の点までの距離(m)。depth: 目標の面(法線 normal)より奥に入り込んでいる手の点の、いちばん深い量(m)
+     */
+    handContact(
+      chain: string,
+      target: THREE.Vector3,
+      normal: THREE.Vector3,
+      part = "center",
+    ) {
+      vrm.scene.updateMatrixWorld(true);
+      const pts = collectHandPoints(vrm, chain, part) as Float32Array;
+      const node = vrm.humanoid.getNormalizedBoneNode(
+        (IK_CHAINS as any)[chain].end,
+      );
+      const p = new THREE.Vector3();
+      let dist = Infinity, depth = 0;
+      for (let i = 0; i < pts.length; i += 3) {
+        p.set(pts[i], pts[i + 1], pts[i + 2]).applyMatrix4(node.matrixWorld);
+        dist = Math.min(dist, p.distanceTo(target));
+        depth = Math.max(depth, -p.clone().sub(target).dot(normal));
+      }
+      return { dist, depth };
+    },
+    /**
+     * 腕(上腕と前腕の骨に沿った太さ)が、体に入り込んでいるいちばん深い量(m)。入り込んでいなければ 0。
+     * 手のひらは触れる相手に付くので数えない。肩のつけ根(上腕の最初の 30%)と、自分の腕・肩の判定も数えない。
+     */
+    penetration(chain: string) {
+      vrm.scene.updateMatrixWorld(true);
+      const side = chain.startsWith("left") ? "left" : "right";
+      const segs = armSegments(vrm, chain) as [
+        THREE.Vector3,
+        THREE.Vector3,
+        number,
+      ][];
+      const shapes = callbacks.getBodySurface() as any[];
+      const dir = new THREE.Vector3();
+      const m = new THREE.Matrix4();
+      const p = new THREE.Vector3();
+      let deepest = 0;
+      segs.slice(0, 2).forEach(([a, b, r], si) => {
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8;
+          if (si === 0 && t < 0.3) continue;
+          p.copy(a).lerp(b, t);
+          for (const s of shapes) {
+            if (!s.node || !s.offset || !s.name) continue;
+            if (
+              new RegExp(`^${side}(Shoulder|UpperArm|LowerArm|Hand)$`).test(
+                s.name,
+              )
+            ) continue;
+            m.multiplyMatrices(s.node.matrixWorld, s.offset);
+            const d = s.shape.calculateCollision(m, p, r * ARM_TUBE, dir);
+            if (d < 0) deepest = Math.max(deepest, -d);
+          }
+        }
+      });
+      return deepest;
+    },
+    /**
+     * 体の部位の表面の点を返す。部位(ボーン)に付いた頂点のうち、方向 dir にいちばん出ているもの。
+     * from〜to: 骨の根元から先までの割合の範囲(膝だけ、など)。点の向きは dir(外向き)。
+     */
+    surfacePoint(bone: string, dir: THREE.Vector3, from = 0, to = 1) {
+      vrm.scene.updateMatrixWorld(true);
+      contact.lowestY();
+      const raw = vrm.humanoid.getRawBoneNode(bone);
+      const nb = vrm.humanoid.getNormalizedBoneNode(bone);
+      const child = CHILD_BONE[bone.replace(/^(left|right)/, "")];
+      const side = bone.match(/^(left|right)/)?.[1] ?? "";
+      const a = nb.getWorldPosition(new THREE.Vector3());
+      const b = child
+        ? vrm.humanoid.getNormalizedBoneNode(side + child)?.getWorldPosition(
+          new THREE.Vector3(),
+        )
+        : null;
+      const axis = b ? b.clone().sub(a) : null;
+      const len2 = axis ? axis.lengthSq() : 0;
+      let best: THREE.Vector3 | null = null;
+      let bestScore = -Infinity;
+      const v = new THREE.Vector3();
+      for (const g of contact.groups as any[]) {
+        if (g.bone !== raw) continue;
+        g.mesh.skeleton.update();
+        for (const i of g.all) {
+          g.mesh.getVertexPosition(i, v).applyMatrix4(g.mesh.matrixWorld);
+          if (axis && len2 > 0) {
+            const t = v.clone().sub(a).dot(axis) / len2;
+            if (t < from || t > to) continue;
+          }
+          const score = v.dot(dir);
+          if (score > bestScore) {
+            bestScore = score;
+            best = v.clone();
+          }
+        }
+      }
+      return best;
     },
     /** 触れている点のワールド座標 */
     contactPoint: (part = "pick") => {
