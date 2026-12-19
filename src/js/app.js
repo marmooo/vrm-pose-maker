@@ -236,6 +236,7 @@ class App {
           : null,
       getHandInside: (vrm, side) => this._grab.handInsideDepth(vrm, side),
       getLowestY: (vrm) => this._scene.bodyLowestY(vrm),
+      getGroundGroups: (vrm) => this._scene.groundGroups(vrm),
       getOtherVrms: (vrm) =>
         this._models.map((m) => m.vrm).filter((v) => v !== vrm),
       withObjectTest: (fn) => this._objects.withInsideTest(fn),

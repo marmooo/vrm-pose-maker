@@ -29,6 +29,11 @@ export class GroundContact {
     this._build(vrm);
   }
 
+  /** 頂点を、主に影響するボーンごとに分けたグループ(揺れ物は含まない) */
+  get groups() {
+    return this._groups;
+  }
+
   get groupCount() {
     return this._groups.length;
   }
@@ -50,6 +55,11 @@ export class GroundContact {
       const byBone = new Map();
       for (let i = 0; i < skinIndex.count; i++) {
         let best = 0;
+        let spring = 0; // 揺れ物のボーンのウェイトの合計
+        for (let k = 0; k < 4; k++) {
+          const bone = mesh.skeleton.bones[skinIndex.getComponent(i, k)];
+          if (springBones.has(bone)) spring += skinWeight.getComponent(i, k);
+        }
         for (let k = 1; k < 4; k++) {
           if (
             skinWeight.getComponent(i, k) > skinWeight.getComponent(i, best)
@@ -58,14 +68,17 @@ export class GroundContact {
           }
         }
         const boneIndex = skinIndex.getComponent(i, best);
-        if (springBones.has(mesh.skeleton.bones[boneIndex])) continue;
+        // 主なボーンが固定の骨でも、揺れ物の合計が半分を超える頂点(スカートの付け根側など)は数えない
+        if (springBones.has(mesh.skeleton.bones[boneIndex]) || spring > 0.5) {
+          continue;
+        }
         mesh.getVertexPosition(i, _local);
         const y = _world.copy(_local).applyMatrix4(mesh.matrixWorld).y;
         let list = byBone.get(boneIndex);
         if (!list) byBone.set(boneIndex, list = []);
         list.push({ index: i, y });
       }
-      for (const list of byBone.values()) {
+      for (const [boneIndex, list] of byBone) {
         const stride = Math.max(1, Math.floor(list.length / COARSE_PER_GROUP));
         const coarse = new Set(
           [...list].sort((a, b) => a.y - b.y).slice(0, KEEP_LOWEST)
@@ -76,6 +89,7 @@ export class GroundContact {
         });
         this._groups.push({
           mesh,
+          bone: mesh.skeleton.bones[boneIndex],
           all: list.map((v) => v.index),
           coarse: [...coarse],
         });

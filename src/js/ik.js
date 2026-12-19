@@ -12,6 +12,7 @@
  * 目標点は画面上の球(マーカー)として見え、ドラッグで動かせる。
  */
 import * as THREE from "three";
+import { settleOnFloor } from "./floor-settle.js";
 import { getBoneLimit } from "./bone-limits.js";
 import { ContactIndex } from "./contact-index.js";
 import { planFootOnBody } from "./ik-foot-on-body.js";
@@ -664,13 +665,13 @@ function specFor(vrm, chainName, part) {
   return _specCache.get(key);
 }
 
+const SETTLE_FRAMES = 30; // 床にめり込んだ部位を戻すまでに、IK を解く回数の上限
 const BODY_NORMAL_RADIUS = 0.04; // 選んだ点の向きを求めるとき、面を平均する範囲(m)
 const BODY_PICK_RADIUS = 0.1; // 選んだ点のまわりで、接触の判定に使う頂点の範囲(m)
 // モデル → 選んだ体の点 { bone: 正規化ボーンの名前, p: ボーンの座標の点, n: ボーンの座標の向き(体の外向き), marker }
 const bodyFrom = new WeakMap();
 
 /** 体の点の部位の定義。選んだ点(pick)は、モデルごとに保存した点を使う(骨の座標なので、向きの補正は要らない) */
-const DOWN = new THREE.Vector3(0, -1, 0);
 const SNAP_TRUNK_BONES = new Set(["hips", "spine", "chest", "upperChest"]);
 const TRUNK_SNAP_ANGLE = 40 * Math.PI / 180;
 /**
@@ -699,13 +700,15 @@ function snapTrunkNormal(bone, n) {
 const _snapAxis = new THREE.Vector3();
 function bodyDef(vrm, part) {
   const from = part === "pick" ? bodyFrom.get(vrm) : null;
+  // 座る(お尻の点を上向きの面に付ける)ときは、部位の「お尻」と同じ解き方にする
+  // (選んだ片側の点だけで合わせると、膝や足が床の下に入り、接地の持ち上げでお尻が浮く)
+  if (from?.sit) return BODY_PARTS.seat;
   if (from) {
     return {
       node: from.bone,
       bones: [from.bone],
       at: from.p,
-      // 座る(お尻の点を上向きの面に付ける)ときは、選んだ点そのものを、下向きにして付ける
-      normal: from.sit ? DOWN : from.n,
+      normal: from.n,
       raw: true,
       radius: BODY_PICK_RADIUS,
     };
@@ -3583,6 +3586,11 @@ export class IkManager {
    */
   _attach(vrm, chain, e) {
     e.anchor = null;
+    // 床に置いた体の点は、部位につけない。足元や座った尻が床の目標に重なると、目標が体についていき、床に届かなくなる
+    if (
+      IK_CHAINS[chain].body && !specFor(vrm, chain, e.part).armFrom &&
+      e.normal?.y > 0.99 && Math.abs(e.target.y) < 0.005
+    ) return;
     const bodySurface = this._surfaces(vrm);
     if (!bodySurface?.length) return;
     vrm.scene.updateMatrixWorld(true);
@@ -4603,7 +4611,9 @@ export class IkManager {
       hipsNode.matrixWorld.clone().invert(),
     );
     const butt = /^(hips|leftUpperLeg|rightUpperLeg)$/.test(from.bone) &&
-      hp.z < 0.02 && hp.y < -0.03 && hp.y > -0.25; // 腰(ほぼ腰の高さ)は、お尻ではない
+      // VRM0 はローカルの前後(z)が逆なので、VRM1 の向きに揃えてから「後ろ」かを見る
+      hp.z * (vrm.meta?.metaVersion === "0" ? -1 : 1) < 0.02 &&
+      hp.y < -0.03 && hp.y > -0.25; // 腰(ほぼ腰の高さ)は、お尻ではない
     bodyFrom.set(vrm, {
       butt,
       bone: from.bone,
@@ -4819,6 +4829,9 @@ export class IkManager {
     // 何も変わっていなければ(目標も姿勢も、前回の結果のまま)、解いても同じなので、何もしない
     const sig = this._signature(vrm, enabled);
     if (guard.sigAfter === sig && guard.sigBefore === sig) return;
+    // めり込みを戻した姿勢は、解き直さない(解くと、また足が床の下へ伸びて、繰り返しになる)
+    if (guard.sigSettled === sig) return;
+    guard.sigSettled = null;
     guard.sigBefore = sig;
     const canMove = this.walk && !guard.frozen;
     const floorY = vrm.scene.position.y;
@@ -4836,6 +4849,17 @@ export class IkManager {
     if (canMove && this._depenetrate(vrm, enabled)) {
       pending = this._solveAll(vrm, enabled, false) || pending;
     }
+    // 体を床に付けたら、めり込んだ部位を戻す(手足の置き直しが済んでから)
+    // IK が落ち着く(解いても姿勢が変わらない)まで待つ。落ち着かないときも、一定の回数で仕上げる
+    guard.frames = (guard.frames ?? 0) + 1;
+    // 接地の持ち上げが増え続けるときは、解くたびに体が下がり、持ち上げられ、また下がる(体が流れる)。待たずに、すぐ戻す
+    const lift = vrm.scene.userData.groundLift || 0;
+    const lifting = lift > (guard.lift ?? 0) + 0.005;
+    guard.lift = lift;
+    const settled = !pending &&
+      (this._signature(vrm, enabled) === sig || lifting ||
+        guard.frames >= SETTLE_FRAMES) &&
+      this._settleBody(vrm, enabled);
     // 歩く・寝るなどで、モデルの位置や向きが変わったら知らせる(オブジェクトタブの数値を合わせるため)
     if (
       vrm.scene.position.distanceToSquared(sceneBefore[0]) > 1e-10 ||
@@ -4844,6 +4868,96 @@ export class IkManager {
     this._watchMotion(vrm, guard, t0);
     // 届いていない目標の「初期姿勢から解き直す」が、まだ残っていれば、次のフレームも続ける
     guard.sigAfter = pending ? null : this._signature(vrm, enabled);
+    if (settled) {
+      guard.sigSettled = guard.sigAfter;
+      guard.frames = 0;
+    }
+  }
+
+  /** 体の点を床(接地の高さ)に付けているとき、触れる面を床に置いて、めり込んだ部位を戻す */
+  _settleBody(vrm, enabled) {
+    const body = enabled.find(([chain, e]) =>
+      IK_CHAINS[chain].body && e.normal?.y > 0.7 && !this._ownAnchor(vrm, e)
+    );
+    if (!body) return false;
+    const [chain, e] = body;
+    const u = vrm.scene.userData;
+    const floor = 0; // 接地の機能と同じ床(モデルの原点は、寝かせると床の高さではなくなる)
+    if (Math.abs(e.target.y - floor) > 0.03) return false; // 椅子などの上は、そのまま
+    const groups = this._callbacks.getGroundGroups?.(vrm);
+    const end = groups && getEndPoint(vrm, chain, e.part);
+    if (!end) return false;
+    vrm.scene.position.y -= u.groundLift || 0; // 持ち上げはやめて、腰の高さで合わせる
+    u.groundLift = 0;
+    // 座るときは、解いた上体の向きを変えない(胴を曲げて戻すと、前かがみや寝た姿勢になる)
+    const sitting = e.part === "seat" ||
+      (e.part === "pick" && bodyFrom.get(vrm)?.sit);
+    const fixed = new Set(sitting ? ["trunk"] : []);
+    for (const [c] of enabled) {
+      const { side, foot, body } = IK_CHAINS[c];
+      if (!body) fixed.add(`${side}${foot ? "Leg" : "Arm"}`);
+    }
+    const flip = vrm.meta?.metaVersion === "0" ? -1 : 1;
+    // IK が届かなかったときも、まず触れる点を目標へ付けてから、突き抜けた部位を戻す(どの点でも同じ流れで解ける)
+    const placed = this._placeOnTarget(vrm, e, end);
+    // すねなどを選んだときは、選んだ点の周りだけを床に付け、その脚は曲げない(曲げると、触れる点が動く)
+    const picked = e.part === "pick" ? bodyFrom.get(vrm)?.bone : null;
+    const lowerLeg = picked && LEG_END_BONE.exec(picked);
+    const arm = picked &&
+      /^(left|right)(Shoulder|UpperArm|LowerArm|Hand)$/.exec(picked);
+    const lock = new Set(
+      lowerLeg ? [`${lowerLeg[1]}UpperLeg`, `${lowerLeg[1]}LowerLeg`] : arm
+        ? [
+          `${arm[1]}UpperArm`,
+          ...(/Lower|Hand/.test(arm[2]) ? [`${arm[1]}LowerArm`] : []),
+        ]
+        : [],
+    );
+    settleOnFloor(vrm, {
+      groups,
+      contact: placed.position,
+      floor,
+      fixed,
+      lower: !!(lowerLeg || arm),
+      lock,
+      radius: lowerLeg || arm ? 0.05 : undefined,
+      clamp: (node, name) => clampToLimit(node, name, flip),
+    });
+    hipBendState.delete(vrm.humanoid.getNormalizedBoneNode("hips"));
+    return true;
+  }
+
+  /**
+   * 触れる点が目標から離れている・面の向きが床と合っていないとき、体ごと回して動かして、目標に付ける。
+   * 手足は、このあとの戻し処理が直す。
+   */
+  _placeOnTarget(vrm, e, end) {
+    const hips = vrm.humanoid.getNormalizedBoneNode("hips");
+    const want = e.normal.clone().negate();
+    const angle = end.palmNormal.angleTo(want);
+    const off = Math.hypot(
+      end.position.x - e.target.x,
+      end.position.z - e.target.z,
+    );
+    if (!hips?.parent || (angle < 1.2 && off < 0.4)) return end;
+    const delta = new THREE.Quaternion().setFromUnitVectors(
+      end.palmNormal,
+      want,
+    );
+    const at = hips.getWorldPosition(new THREE.Vector3());
+    at.sub(end.position).applyQuaternion(delta).add(end.position);
+    at.x += e.target.x - end.position.x;
+    at.z += e.target.z - end.position.z;
+    const parentQ = hips.parent.getWorldQuaternion(new THREE.Quaternion());
+    const worldQ = hips.getWorldQuaternion(new THREE.Quaternion()).premultiply(
+      delta,
+    );
+    hips.quaternion.copy(parentQ.invert().multiply(worldQ));
+    hips.position.copy(hips.parent.worldToLocal(at));
+    vrm.scene.updateMatrixWorld(true);
+    vrm.humanoid.update?.();
+    vrm.scene.updateMatrixWorld(true);
+    return getEndPoint(vrm, e.chain ?? "body", e.part) ?? end;
   }
 
   /** 目標と、モデルの姿勢(全ボーンの回転・腰の位置・置き場所)、他のモデルの置き場所の指紋 */
@@ -4884,7 +4998,7 @@ export class IkManager {
     const key = enabled.map(([c, e]) => `${c}:${e.target.toArray().join()}`)
       .join("|");
     if (key !== g.key) {
-      Object.assign(g, { key, hist: [], flips: 0, frozen: false });
+      Object.assign(g, { key, hist: [], flips: 0, frozen: false, frames: 0 });
     }
     return g;
   }

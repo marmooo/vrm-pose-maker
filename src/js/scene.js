@@ -363,6 +363,13 @@ export class SceneManager {
     vrm.scene.updateMatrixWorld(true);
   }
 
+  /** 床にめり込んだ部位を戻すための頂点のグループ。接地の機能がオフなら null */
+  groundGroups(vrm) {
+    if (!this._groundEnabled) return null;
+    this.bodyLowestY(vrm);
+    return this._groundContacts.get(vrm).groups;
+  }
+
   /** 体のいちばん低い点の高さ(ワールドの y)。接地の機能がオフでも測れる。測れなければ null */
   bodyLowestY(vrm) {
     let contact = this._groundContacts.get(vrm);
