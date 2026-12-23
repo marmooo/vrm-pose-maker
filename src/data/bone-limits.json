@@ -363,14 +363,14 @@
       "order": "ZXY",
       "x": {
         "range": [
-          -20,
-          50
+          -60,
+          20
         ],
         "randomRange": [
-          -20,
-          25
+          -25,
+          20
         ],
-        "motion": "dorsiflexion(-: toes up)/plantarflexion(+: toes down)"
+        "motion": "dorsiflexion(+: toes up)/plantarflexion(-: toes down)"
       },
       "y": {
         "range": [

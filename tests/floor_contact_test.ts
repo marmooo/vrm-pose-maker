@@ -39,7 +39,8 @@ for (const file of targets) {
       // 高さと持ち上げは判定せず、結果の表示だけにする(maxLift が null)
       ["leftLowerLeg", [0, 0, 1], 0.14, null, 0.6],
       ["rightLowerLeg", [0, 0, 1], 0.14, null, 0.6],
-      ["leftLowerArm", [0, -1, 0], 0.14, 0.05, 0.5],
+      // 腕は、可動域(肩・上腕)のぶん、少し持ち上がる(可動域なしでは 5 cm 以内だった。可動域つきで 5〜6 cm)
+      ["leftLowerArm", [0, -1, 0], 0.14, 0.07, 0.5],
     ];
     for (const [bone, n, height, maxLift, along] of picks) {
       for (

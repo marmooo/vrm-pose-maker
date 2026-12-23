@@ -23,6 +23,7 @@ type Spot = [
   number,
   number,
   "same" | "opposite" | "center",
+  boolean?, // 触る相手の腕を、前に曲げた姿勢にしてから触る
 ];
 const SPOTS: Spot[] = [
   ["胸の前", "chest", [0, 0, 1], 0, 1, "center"],
@@ -34,8 +35,20 @@ const SPOTS: Spot[] = [
   ["尻(同じ側)", "hips", [0, 0, -1], 0, 1, "same"],
   ["太もも(同じ側の外)", "UpperLeg", [1, 0, 0], 0.2, 0.8, "same"],
   ["反対の肩", "Shoulder", [0, 1, 0], 0, 1, "opposite"],
-  ["反対の上腕(外)", "UpperArm", [-1, 0, 0], 0.2, 0.8, "opposite"],
-  ["反対の前腕", "LowerArm", [0, 0, 1], 0.2, 0.8, "opposite"],
+  ["反対の上腕(外)", "UpperArm", [-1, 0, 0], 0.2, 0.8, "opposite", true],
+  // 反対の腕が横に伸びたままだと、肘から先は体の中心から 50cm 以上離れ、人間でも体を回さないと届かない。
+  // 前腕・手には、反対の腕を前に曲げた姿勢(pose)にしてから触る
+  ["反対の上腕(前)", "UpperArm", [0, 0, 1], 0.2, 0.6, "opposite"],
+  [
+    "反対の前腕(前に曲げた腕の上)",
+    "LowerArm",
+    [0, 1, 0],
+    0.2,
+    0.8,
+    "opposite",
+    true,
+  ],
+  ["反対の手の甲(前に曲げた腕)", "Hand", [0, 1, 0], 0, 1, "opposite", true],
   ["同じ側のひざ", "LowerLeg", [0, 0, 1], 0, 0.2, "same"],
   ["反対のひざ", "LowerLeg", [0, 0, 1], 0, 0.2, "opposite"],
   ["同じ側の足の甲", "Foot", [0, 1, 0], 0, 1, "same"],
@@ -49,7 +62,7 @@ for (const file of targets) {
   Deno.test(`手で体を触る: ${file}`, async (t) => {
     for (const hand of hands) {
       const sign = hand === "left" ? 1 : -1; // 左手側は +x
-      for (const [name, part, dir, from, to, which] of SPOTS) {
+      for (const [name, part, dir, from, to, which, posed] of SPOTS) {
         if (spotFilter && !name.includes(spotFilter)) continue;
         await t.step(`${hand}の手 → ${name}`, async () => {
           const vrm = await loadVrm(file);
@@ -57,6 +70,25 @@ for (const file of targets) {
           rig.reset();
           const other = hand === "left" ? "right" : "left";
           const owner = which === "opposite" ? other : hand;
+          // 触る相手の腕を、前に曲げた姿勢にする(肘を体の脇、前腕を前へ。手を出す人の自然な姿勢)
+          if (posed) {
+            const f = vrm.meta?.metaVersion === "0" ? -1 : 1;
+            const m = other === "left" ? 1 : -1; // 右腕は、左腕の鏡像
+            const set = (name: string, x: number, y: number, z: number) =>
+              vrm.humanoid.getNormalizedBoneNode(`${other}${name}` as never)!
+                .quaternion.setFromEuler(
+                  new THREE.Euler(
+                    (x * Math.PI / 180) * f,
+                    (y * Math.PI / 180) * m,
+                    (z * Math.PI / 180) * f * m,
+                    "ZYX",
+                  ),
+                );
+            set("UpperArm", 0, -40, -75);
+            set("LowerArm", 0, -80, 0);
+            vrm.humanoid.update();
+            vrm.scene.updateMatrixWorld(true);
+          }
           const bone = /^[A-Z]/.test(part) && part !== "Hips"
             ? owner + part
             : part;

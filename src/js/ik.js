@@ -37,7 +37,9 @@ const ARM_AXES = {
 // 体幹: 手が届かないときだけ、少しずつ体を曲げて届かせる(動きにくくしてある)
 const TRUNK_AXES = { x: 0.12, y: 0.06, z: 0.12 };
 // 股関節から体を曲げる(前屈): 骨盤を前へ倒し、脚は今の向きのまま残す。つま先や低い所へ届かせる
-const HIP_BEND_AXES = { x: 0.02 }; // 腕や背骨で届くうちは使わず、届かないときだけ曲げる
+const HIP_BEND_DEFAULT = 0.02;
+const HIP_BEND_FOLD = 0.2; // 届かないときの解き直し(前屈)で、腰を曲げやすくする重み
+const HIP_BEND_AXES = { x: HIP_BEND_DEFAULT }; // 腕や背骨で届くうちは使わず、届かないときだけ曲げる
 const SHIFT_WEIGHT = 0.01; // 置いていない足を動かす量の動きやすさ。届かない・胴にめり込むときだけ使うよう、小さくする
 const SHIFT_OUT = 0.4; // 置いていない足を、外へ広げる量の上限(脚の長さに対する割合)
 const SHIFT_FRONT = 0.6; // 置いていない足を、前へ出す量の上限(同)
@@ -215,6 +217,9 @@ const LIE_BONES = [
   "rightFoot",
   "rightToes",
 ];
+const RELAX_STEPS = [Math.PI, 1.0, 0.5, 0.25]; // 可動域を広げる量(rad)。大きいほうから戻す
+const RELAX_VIOLATION = 0.15; // 可動域を広げて解いた姿勢で、可動域を出てよい量(rad)
+const REFINE_STALL = 3; // 面に寄せる仕上げで、隙間が縮まらない回がこれだけ続いたら、あきらめる
 const RETRY_BUDGET_MS = 600; // 初期姿勢から解き直す試しの、時間の上限
 const RETRY_INTERVAL = 24; // 解き直しの間隔(フレーム)
 const TRUNK_BONES = ["spine", "chest", "upperChest"];
@@ -247,6 +252,7 @@ const LEG_NEAR = 0.06;
 /** 膝・すねの位置は骨の上の点なので、表面までの半径の分(m)は、届いているものとして数える */
 const LEG_LIMB = 0.06;
 const PLAN_MOVE = 0.01; // 目標がこれ(m)以上動いたら、解き直す
+const TOGETHER_FRAMES = 12; // 手と足を初期姿勢から解き直すとき、落ち着かせるフレーム数の上限
 const PLAN_DONE = 0.015; // 解の悪さ(m)がこれより小さければ、ほかの初期姿勢は試さない
 // 試す初期姿勢 [前屈(rad), 腰を下げる量, お尻を引く量, 腕を膝の外へ回す量(m)](2・3 番目は、脚の長さに対する割合)
 const PLAN_SEEDS = [];
@@ -985,7 +991,9 @@ const COLLISION_WEIGHT = 1; // 体への突き抜けを避ける力。位置の�
 const MAX_STEP = 0.35; // 1回の更新で1つの関節角を動かす上限(rad)
 const FD_DELTA = 1e-3;
 
-let rotScale = 1; // 手のひらの向きの合わせる強さ(位置を優先したいとき、一時的に下げる)
+let rotScale = 1;
+// 関節の可動域を、これ(rad)だけ広げて解く(可動域を無視して届かせてから、少しずつ戻して解くときに使う。0 なら可動域の中だけ)
+let limitSlack = 0; // 手のひらの向きの合わせる強さ(位置を優先したいとき、一時的に下げる)
 const _eul = new THREE.Euler();
 const _q1 = new THREE.Quaternion();
 const _v1 = new THREE.Vector3();
@@ -1735,7 +1743,14 @@ function prepare(vrm, goals, bodySurface = null) {
         if (!w) return;
         const range = j.range?.[axis] ?? limit?.[axis] ??
           [-Math.PI, Math.PI]; // 可動域はラジアン
-        params.push({ joint, k, w, lo: range[0], hi: range[1] });
+        const slack = joint.trunk || joint.hip || j.range ? 0 : limitSlack;
+        params.push({
+          joint,
+          k,
+          w,
+          lo: range[0] - slack,
+          hi: range[1] + slack,
+        });
       });
     }
     if (!last) return null;
@@ -2653,6 +2668,21 @@ function solveCore(vrm, goals, bodySurface) {
             cost = bestRun.cost;
           } else {
             ({ ev, cost } = run());
+            // しゃがみだけで解いた姿勢と、前屈の解にしゃがみを足した姿勢を比べて、良いほうを採る
+            // (腰を曲げずにしゃがむと、足首の可動域のせいで床の低い所へ届かない。前屈を捨てると、そちらへ行けない)
+            if (!reached(reachError)) {
+              const squat = { cost, e: ctx.joints.map((j) => j.e.slice()) };
+              ctx.joints.forEach((j, i) => j.e.splice(0, 3, ...prev.e[i]));
+              const r = run();
+              if (r.cost < squat.cost - 1e-4) {
+                ({ ev, cost } = r);
+              } else {
+                ctx.joints.forEach((j, i) => j.e.splice(0, 3, ...squat.e[i]));
+                forward(ctx);
+                ev = evaluate();
+                cost = squat.cost;
+              }
+            }
           }
         }
       }
@@ -3370,6 +3400,10 @@ export class IkManager {
       return true;
     }
     if (!hand || !e.normal || e.manualRoll || e.part !== defaultPart(chain)) {
+      return false;
+    }
+    // 床に手をつくときは、腕だけで解かない。腕だけだと、体の姿勢(接地で持ち上がる高さなど)が変わったときに、手が床から離れる
+    if (e.normal.y > 0.9 && Math.abs(e.target.y - floorOf(vrm)) < 0.02) {
       return false;
     }
     const side = IK_CHAINS[chain].side;
@@ -4517,11 +4551,33 @@ export class IkManager {
       return finish();
     }
     // 置き直し・ドラッグ・解除などで id が変わったら、そこで中止する
+    const start = e.target.clone();
+    let best = { gap: Infinity, target: start };
+    let stall = 0;
     const step = (i) => {
       if (e.refineId !== id || !e.enabled) return;
       const gap = i < REFINE_ITERATIONS
         ? this._contactGap(vrm, chain, e)
         : null;
+      // 手が面に届かないまま、目標だけが寄せ続けられると、隙間が縮まらないまま目標が体から離れていく。
+      // 隙間が縮まらない回が続いたら、いちばん隙間が小さかった所に戻して終える
+      if (gap !== null && Math.abs(gap) > REFINE_TOLERANCE) {
+        stall = Math.abs(gap) < best.gap * 0.98 || i === 0 ? 0 : stall + 1;
+        if (stall >= REFINE_STALL) {
+          e.target.copy(best.target);
+          e.marker.position.copy(e.target);
+          this._ensurePoints(vrm, chain, e);
+          solveChains(
+            vrm,
+            [{ ...this._goal(chain, e), planted: this._plantedNow(vrm, e) }],
+            this._surfaces(vrm) ?? null,
+          );
+          return finish();
+        }
+      }
+      if (gap !== null && Math.abs(gap) < best.gap) {
+        best = { gap: Math.abs(gap), target: e.target.clone() };
+      }
       if (gap === null || Math.abs(gap) <= REFINE_TOLERANCE) return finish();
       e.target.addScaledVector(e.normal, -gap * 0.85);
       e.marker.position.copy(e.target);
@@ -4846,6 +4902,12 @@ export class IkManager {
       vrm.scene.quaternion.clone(),
     ];
     let pending = this._solveAll(vrm, enabled, canMove);
+    // 解いても姿勢が変わらなくなったとき(落ち着いたとき)、手と足を同時に指定していて、届かない目標が残るなら、初期姿勢から解き直してみる
+    if (
+      canMove && !pending && this._signature(vrm, enabled) === sig
+    ) {
+      pending = this._retryTogether(vrm, enabled, canMove) || pending;
+    }
     // 全身が、他のモデルの体を突き抜けていれば、押し出して、手足を解き直す
     if (canMove && this._depenetrate(vrm, enabled)) {
       pending = this._solveAll(vrm, enabled, false) || pending;
@@ -6183,12 +6245,143 @@ export class IkManager {
     vrm.scene.updateMatrixWorld(true);
   }
 
+  /**
+   * 手と足を同時に指定していて、落ち着いた解で届かない目標があるとき、初期姿勢から(足を先に置いて)解き直す。
+   * 手に合わせて曲がった姿勢から始めると、足を置くあいだに体が床へ沈み、接地で持ち上がって、手が床から離れる。
+   * 解き直した姿勢は、数フレーム分(接地の持ち上げも含めて)落ち着かせてから、明らかに良くなったときだけ採用する。
+   * 解の悪さ(m)は、目標との最大の距離と、床の下へ沈んだ深さ。同じ目標では 1 回だけ。
+   * @returns {boolean} 解き直しの続きが必要か
+   */
+  _retryTogether(vrm, enabled, canMove) {
+    let pending = false;
+    if (enabled.length > 1) {
+      pending = this._retryTogetherOnce(vrm, enabled, canMove, false);
+    }
+    // それでも届かなければ、腰から前に折る(前屈)を使いやすくして解き直す。しゃがむより前屈のほうが、足首の可動域の中で床の低い所へ届く
+    return this._retryTogetherOnce(vrm, enabled, canMove, true) || pending;
+  }
+
+  _retryTogetherOnce(vrm, enabled, canMove, fold) {
+    const keyName = fold ? "ikFoldKey" : "ikTogetherKey";
+    const feet = enabled.filter(([chain]) => IK_CHAINS[chain].foot);
+    if (feet.length === enabled.length) return false;
+    const u = vrm.scene.userData;
+    const lowest = () => {
+      vrm.humanoid.update();
+      vrm.scene.updateMatrixWorld(true);
+      return this._callbacks.getLowestY?.(vrm) ?? null;
+    };
+    const worst = () => {
+      const low = lowest();
+      const under = low === null ? 0 : Math.max(0, floorOf(vrm) - low - 0.005);
+      return under + enabled.reduce(
+        (m, [chain, e]) => Math.max(m, this._contactMiss(vrm, chain, e)),
+        0,
+      );
+    };
+    const before = worst();
+    if (before <= RETRY_ERROR) return false;
+    // 目標の位置は、仕上げで数 mm 動くので、3 cm 単位で同じかどうかを見る(動くたびに、解き直さない)
+    const key = enabled.map(([chain, e]) =>
+      chain + e.target.toArray().map((v) => Math.round(v / 0.03)).join()
+    ).join("|");
+    if (u[keyName] === key) return false;
+    // 失敗したときに、解く前へ完全に戻すための記憶(姿勢・腰の状態・モデルの位置・目標ごとの解き方の記憶)
+    const snap = this._snapshot(vrm);
+    const hipsNode = vrm.humanoid.getNormalizedBoneNode("hips");
+    const hipState = hipBendState.get(hipsNode); // 戻したあとに、腰の基準の姿勢を作り直させないため
+    const hip = hipOffset(vrm);
+    const saved = enabled.map(([, e]) => ({ ...e }));
+    const userData = { ...u };
+    this._resetLower(vrm);
+    for (const [chain, e] of enabled) {
+      for (const j of specFor(vrm, chain, e.part).joints) {
+        vrm.humanoid.getNormalizedBoneNode(j.bone)?.quaternion.identity();
+      }
+    }
+    settleHipBend(vrm, new THREE.Vector3());
+    vrm.scene.updateMatrixWorld(true);
+    u.groundLift = 0;
+    vrm.scene.position.y -= userData.groundLift || 0;
+    // 足を先に置いてから、全部を解く。接地の持ち上げ(アプリがフレームごとにすること)も、同じように行う
+    if (feet.length) this._solveAll(vrm, feet, canMove);
+    let stable = false; // 解き直した姿勢が、解いても動かなくなったか(ゆれ続ける解は採用しない)
+    HIP_BEND_AXES.x = fold ? HIP_BEND_FOLD : HIP_BEND_DEFAULT;
+    for (let i = 0; i < TOGETHER_FRAMES; i++) {
+      const sigNow = this._signature(vrm, enabled);
+      this._solveAll(vrm, enabled, canMove);
+      const low = lowest();
+      if (low !== null) {
+        const lift = u.groundLift || 0;
+        const needed = Math.max(0, lift - low);
+        vrm.scene.position.y += needed - lift;
+        u.groundLift = needed;
+        vrm.scene.updateMatrixWorld(true);
+      }
+      if (this._signature(vrm, enabled) === sigNow) {
+        stable = true;
+        break;
+      }
+    }
+    HIP_BEND_AXES.x = HIP_BEND_DEFAULT;
+    u[keyName] = key;
+    if (stable && worst() < before * 0.7) return false;
+    this._restoreSnapshot(vrm, snap);
+    if (hipState && hip) {
+      // 腰の状態は、値だけを戻す(settleHipBend で脚を計算し直すと、足の鎖で決めた脚の姿勢が変わる)
+      hipBendState.set(hipsNode, hipState);
+      hipState.t.copy(hip);
+      hipState.shift = hip.shift.slice();
+      hipValues(hipsNode, hipState, hipState.sig);
+    }
+    enabled.forEach(([, e], i) => Object.assign(e, saved[i]));
+    for (const k of Object.keys(u)) if (!(k in userData)) delete u[k];
+    Object.assign(u, userData, { [keyName]: key });
+    for (const [, e] of enabled) this._followAnchor(e);
+    vrm.scene.updateMatrixWorld(true);
+    return false;
+  }
+
+  /**
+   * 目標に、どれだけ届いていないか(m)。手は、手のメッシュ(掌など)が目標にいちばん近づいた距離。
+   * 手は、体の点(掌の中心)ではなく、メッシュで触れるので、メッシュで比べないと、実際の接触とずれる
+   */
+  _contactMiss(vrm, chain, e) {
+    if (e.handPoints && e.part !== "fingers" && !IK_CHAINS[chain].foot) {
+      const node = vrm.humanoid.getNormalizedBoneNode(IK_CHAINS[chain].end);
+      let d = Infinity;
+      for (let k = 0; k < e.handPoints.length; k += 3) {
+        _hv1.set(e.handPoints[k], e.handPoints[k + 1], e.handPoints[k + 2])
+          .applyMatrix4(node.matrixWorld);
+        d = Math.min(d, _hv1.distanceTo(e.target));
+      }
+      return d;
+    }
+    const end = getEndPoint(vrm, chain, e.part);
+    return end ? end.position.distanceTo(e.target) : 0;
+  }
+
   _targetKey(e) {
     return [...e.target.toArray(), e.roll ?? 0].map((v) => +v.toFixed(3))
       .join();
   }
 
   /** 腕を初期姿勢に戻して解き直し、今より明らかに良くなったときだけ、その姿勢にする */
+  /** 腕の関節(肩・上腕・前腕・手首)が、可動域を出ている量(rad) */
+  _armViolation(vrm, chain) {
+    const side = IK_CHAINS[chain].side;
+    const flip = vrm.meta?.metaVersion === "0" ? -1 : 1;
+    return ["Shoulder", "UpperArm", "LowerArm", "Hand"].reduce(
+      (a, b) =>
+        a + boneViolation(
+          vrm.humanoid.getNormalizedBoneNode(`${side}${b}`),
+          `${side}${b}`,
+          flip,
+        ),
+      0,
+    );
+  }
+
   _retryFromRest(vrm, chain, index, goals, bodySurface, e, currentErr) {
     const nodes = specFor(vrm, chain, e.part).joints
       .filter((j) => !BEND_BONES.includes(j.bone))
@@ -6216,7 +6409,10 @@ export class IkManager {
     // 初期姿勢から、そのまま解く → 目標の手前を経由して解く、の順に試す。今より明らかに良くなったときだけ採用する
     let adopted = false;
     // 体幹についた目標は、体幹を動かすと目標ごと動いて、いつまでも届かず揺れ続けるので、体幹は動かさない
-    const seeds = e.anchor?.trunk ? ["rest", "via"] : ["rest", "via", "free"];
+    // relax: 可動域を無視して、まず目標に届かせ、可動域を少しずつ戻しながら解き直す(はじめから可動域の中だけで探すと、肘を置ける場所が狭くて届かない)
+    const seeds = e.anchor?.trunk
+      ? ["rest", "via", "relax"]
+      : ["rest", "via", "relax", "free"];
     // 体の点: 深く座った腰・脚も初期姿勢に戻して解く(戻さないと、座った姿勢から腰が上がらず、高い目標に届かない)
     const hmR = vrm.humanoid;
     const hipsR = hmR.getNormalizedBoneNode("hips");
@@ -6247,8 +6443,11 @@ export class IkManager {
       });
       vrm.scene.updateMatrixWorld(true);
     }
+    const target0 = e.target.clone();
     const started = performance.now();
     for (const seed of seeds) {
+      e.target.copy(target0);
+      e.marker.position.copy(target0);
       // 1 回の解き直しで、画面が止まりすぎないよう、時間の上限を超えたら、残りの試しはやめる
       if (seed !== seeds[0] && performance.now() - started > RETRY_BUDGET_MS) {
         break;
@@ -6277,12 +6476,34 @@ export class IkManager {
         for (let pass = 0; pass < 2; pass++) solveChains(vrm, via, bodySurface);
       }
       let results = null;
-      for (let pass = 0; pass < 2; pass++) {
-        results = solveChains(vrm, gs, bodySurface);
+      try {
+        if (seed === "relax") {
+          for (const slack of RELAX_STEPS) {
+            limitSlack = slack;
+            solveChains(vrm, gs, bodySurface);
+          }
+          limitSlack = 0;
+        }
+        for (let pass = 0; pass < 2; pass++) {
+          results = solveChains(vrm, gs, bodySurface);
+        }
+      } finally {
+        limitSlack = 0;
+      }
+      // 体の部位に付けた目標は、体が動けば、目標も一緒に動く。解いたあとに目標が動いた分は、届いていない分として数える
+      // (腰を大きく曲げて届かせても、目標が腰についていって逃げるなら、届いたことにならない)
+      let drift = 0;
+      if (e.anchor && this._ownAnchor(vrm, e)) {
+        vrm.scene.updateMatrixWorld(true);
+        this._followAnchor(e);
+        drift = e.target.distanceTo(target0);
       }
       if (
         results &&
-        results[index].posErr + 2 * results[index].depth < currentErr * 0.5
+        results[index].posErr + 2 * results[index].depth + drift <
+          currentErr * 0.5 &&
+        // 可動域を広げて解いた姿勢は、可動域の中へ戻ったものだけ使う
+        (seed !== "relax" || this._armViolation(vrm, chain) <= RELAX_VIOLATION)
       ) {
         adopted = true;
         break;
@@ -6291,6 +6512,8 @@ export class IkManager {
     if (adopted) {
       e.stuck = 0;
     } else {
+      e.target.copy(target0);
+      e.marker.position.copy(target0);
       keep.forEach((n, i) => n.quaternion.copy(saved[i]));
       legReset.forEach((n, i) => {
         n.quaternion.copy(legSaved[i][0]);
@@ -6795,14 +7018,16 @@ export class IkManager {
       return toes.getWorldPosition(_v1).y;
     };
     const start = eu.x * flip;
-    const hi = limit.x[1];
-    if (hi <= start) return;
+    // つま先が下がる側の端へ向けて曲げる(可動域の符号の向きに頼らず、実際につま先が下がるほうを選ぶ)
+    const end = toesY(limit.x[0]) < toesY(limit.x[1]) ? limit.x[0] : limit.x[1];
+    const down = Math.sign(end - start); // 端へ向かう向き
+    if (down === 0) return toesY(start);
     let best = start;
-    if (toesY(hi) >= floorY || toesY(start) < floorY) {
-      best = toesY(hi) >= floorY ? hi : start;
+    if (toesY(end) >= floorY || toesY(start) < floorY) {
+      best = toesY(end) >= floorY ? end : start;
     } else {
       let lo = start;
-      let up = hi;
+      let up = end;
       for (let i = 0; i < 12; i++) {
         const mid = (lo + up) / 2;
         if (toesY(mid) >= floorY) lo = mid;

@@ -446,8 +446,9 @@ export function* planFootOnBody(
 
   // 膝・すねの接触点は、骨から表面まで(半径)の見積もりなので、少し広く見る
   const reached = limb ? REACHED * 1.5 : REACHED;
-  const good = (s) =>
-    s.error <= reached && s.depth <= MAX_DEPTH && s.under <= MAX_UNDER &&
+  const good = (s, slack = 1) =>
+    s.error <= reached * slack && s.depth <= MAX_DEPTH &&
+    s.under <= MAX_UNDER &&
     s.facing > 0.3;
   const score = (s) =>
     s.error + s.depth + s.under + Math.max(0, 0.8 - s.facing) * 0.03;
@@ -503,7 +504,8 @@ export function* planFootOnBody(
     }
   }
   restore();
-  if (!best || !good(best)) return null;
+  // あとわずか(1.5 倍まで)で届かない解は、届かせられなかった姿勢(足が床のまま)より、はるかに良いので採る
+  if (!best || !good(best, 1.5)) return null;
   return {
     sit: best.sit,
     error: best.error,

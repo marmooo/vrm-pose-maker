@@ -10,13 +10,25 @@ import { createGLTFLoader } from "../src/js/gltf-loader.js";
 import {
   armSegments,
   collectHandPoints,
+  FOOT_PARTS,
   getEndPoint,
+  HAND_PARTS,
   IK_CHAINS,
   IkManager,
   isEyeMesh,
 } from "../src/js/ik.js";
+import { loadBoneLimits } from "../src/js/bone-limits.js";
 import { SceneManager } from "../src/js/scene.js";
 import { GroundContact } from "../src/js/ground-contact.js";
+
+// IK の「解き直しの時間の上限」(performance.now で測る)が、マシンの速さや負荷で結果を変えないよう、
+// 呼ぶたびに 1 ms 進む時計に置き換える(テストを何度走らせても、同じ結果になる)
+let fakeNow = 0;
+performance.now = () => ++fakeNow;
+
+// 関節の可動域テーブル。アプリは起動時に読み込む。これがないと、足を体につける姿勢探索(関節が 0 個になる)などが動かない
+// NO_LIMITS=1 で読み込まない(以前のテストと比べるとき用)
+if (!Deno.env.get("NO_LIMITS")) await loadBoneLimits();
 
 const VRM_DIR = new URL("../src/vrm/", import.meta.url);
 
@@ -205,9 +217,10 @@ export function createRig(vrm: any, { ground = true } = {}) {
       point: THREE.Vector3,
       normal: THREE.Vector3,
       frames = 80,
+      extra: Record<string, unknown> = {}, // setTarget の extra(部位 part など)
     ) {
       const had = ik.getTarget(vrm, chain);
-      ik.setTarget(vrm, chain, point, normal);
+      ik.setTarget(vrm, chain, point, normal, extra);
       if (!had) ik.applyPending(vrm, chain);
       ik.preferArm(vrm, chain);
       ik.beginFollow(vrm, chain);
@@ -249,6 +262,50 @@ export function createRig(vrm: any, { ground = true } = {}) {
       const pts = collectHandPoints(vrm, chain, part) as Float32Array;
       const node = vrm.humanoid.getNormalizedBoneNode(
         (IK_CHAINS as any)[chain].end,
+      );
+      const p = new THREE.Vector3();
+      let dist = Infinity, depth = 0;
+      for (let i = 0; i < pts.length; i += 3) {
+        p.set(pts[i], pts[i + 1], pts[i + 2]).applyMatrix4(node.matrixWorld);
+        dist = Math.min(dist, p.distanceTo(target));
+        depth = Math.max(depth, -p.clone().sub(target).dot(normal));
+      }
+      return { dist, depth };
+    },
+    /**
+     * 触れる部位(手のひら・手の甲・肘・前腕・指、足裏・膝・すね)と目標の距離(m)。
+     * 部位のメッシュの点があれば、いちばん近い点まで。足裏・かかと・つま先は、接触点まで。
+     */
+    partContact(
+      chain: string,
+      target: THREE.Vector3,
+      normal: THREE.Vector3,
+      part: string,
+    ) {
+      const spec = (IK_CHAINS as any)[chain];
+      const def = (spec.foot ? FOOT_PARTS : HAND_PARTS) as Record<string, any>;
+      vrm.scene.updateMatrixWorld(true);
+      const limb = def[part]?.node;
+      if (!spec.foot && part === "fingers") {
+        // 指先は、人差し指の先の関節から、指の腹の厚み(約 1 cm)を引いた距離で見る
+        const tip = vrm.humanoid.getNormalizedBoneNode(
+          `${spec.side}IndexDistal`,
+        )!.getWorldPosition(new THREE.Vector3());
+        return {
+          dist: Math.max(0, tip.distanceTo(target) - 0.01),
+          depth: 0,
+        };
+      }
+      if (spec.foot && !limb) {
+        return {
+          dist: getEndPoint(vrm, chain, part)!.position.distanceTo(target),
+          depth: 0,
+        };
+      }
+      const pts = collectHandPoints(vrm, chain, part) as Float32Array | null;
+      if (!pts) return { dist: Infinity, depth: 0 };
+      const node = vrm.humanoid.getNormalizedBoneNode(
+        limb ? `${spec.side}${limb}` : spec.end,
       );
       const p = new THREE.Vector3();
       let dist = Infinity, depth = 0;
