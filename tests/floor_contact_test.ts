@@ -6,6 +6,7 @@
  *   deno test -c test/deno.json --allow-read --allow-env test/floor_contact_test.ts
  * 環境変数:
  *   ALL=1        全モデルで流す(既定は MODEL で選んだ 1 体。MODEL=0〜10)
+ *   BONE=LowerArm 名前に含まれる骨だけ試す
  *   ZS=0.3       床の前後位置(カンマ区切り。既定は 0.3,-0.4)
  * 調べるとき: deno run -c test/deno.json --allow-read --allow-env test/debug.ts <モデル番号> [骨名]
  */
@@ -42,7 +43,9 @@ for (const file of targets) {
       // 腕は、可動域(肩・上腕)のぶん、少し持ち上がる(可動域なしでは 5 cm 以内だった。可動域つきで 5〜6 cm)
       ["leftLowerArm", [0, -1, 0], 0.14, 0.07, 0.5],
     ];
+    const boneFilter = Deno.env.get("BONE") ?? ""; // 名前に含まれる骨だけ試す
     for (const [bone, n, height, maxLift, along] of picks) {
+      if (boneFilter && !bone.includes(boneFilter)) continue;
       for (
         const z of (Deno.env.get("ZS") ?? "0.3,-0.4").split(",").map(Number)
       ) {

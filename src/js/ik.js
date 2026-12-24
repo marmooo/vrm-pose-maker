@@ -2340,6 +2340,11 @@ function solveCore(vrm, goals, bodySurface) {
     : [];
   const selfRows = trunkShapes.length ? hipSt.legs.length : 0;
   const selfDepth = new Float64Array(selfRows);
+  // 入力(胴の形の行列と、脚の測る点)が前回と同じなら、前回の結果を使う。
+  // 腕の関節を動かして誤差を測るときは、胴も脚も動かないので、ほとんどの呼び出しで衝突を測らずに済む
+  let selfKey = null;
+  let selfSum = 0;
+  const selfDepths = new Float64Array(selfRows);
   const selfOf = () => {
     if (!selfRows) return 0;
     const u = Math.min(1.5, Math.max(0.6, hipSt.len / 0.82));
@@ -2348,22 +2353,38 @@ function solveCore(vrm, goals, bodySurface) {
         ? new THREE.Matrix4().multiplyMatrices(e.node.matrixWorld, e.offset)
         : e.bone.matrixWorld
     );
-    let sum = 0;
+    const samples = [];
+    const key = [u];
+    for (const m of mats) for (let q = 0; q < 16; q++) key.push(m.elements[q]);
     for (let i = 0; i < selfRows; i++) {
       const leg = hipSt.legs[i];
-      let worst = 0;
       for (const [a, b, t, r] of SELF_LEG_SAMPLES) {
         const nodeA = leg[a], nodeB = b && leg[b];
-        const p = nodeA.getWorldPosition(_v2);
+        const p = nodeA.getWorldPosition(new THREE.Vector3());
         if (nodeB) p.lerp(nodeB.getWorldPosition(_v3), t);
-        trunkShapes.forEach(({ shape }, k) => {
-          const d = shape.calculateCollision(mats[k], p, r * u, _dir);
-          if (d < 0) worst = Math.max(worst, -d);
-        });
+        samples.push([i, p, r]);
+        key.push(p.x, p.y, p.z);
       }
-      selfDepth[i] = worst;
-      sum += worst;
     }
+    if (
+      selfKey && selfKey.length === key.length &&
+      key.every((v, i) => v === selfKey[i])
+    ) {
+      selfDepth.set(selfDepths);
+      return selfSum;
+    }
+    selfDepth.fill(0);
+    for (const [i, p, r] of samples) {
+      trunkShapes.forEach(({ shape }, k) => {
+        const d = shape.calculateCollision(mats[k], p, r * u, _dir);
+        if (d < 0) selfDepth[i] = Math.max(selfDepth[i], -d);
+      });
+    }
+    let sum = 0;
+    for (let i = 0; i < selfRows; i++) sum += selfDepth[i];
+    selfKey = key;
+    selfSum = sum;
+    selfDepths.set(selfDepth);
     return sum;
   };
   const n = params.length;

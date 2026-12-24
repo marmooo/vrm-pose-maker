@@ -45,6 +45,19 @@ export class SurfaceLayer {
     this.cellSize = cellSize;
     this.grid = new Map();
     this.seen = new Uint32Array(this.count);
+    // 三角形ごとの外接箱(最近点の探索で、遠い三角形を安く除くため)
+    const bounds = new Float32Array(this.count * 6);
+    for (let t = 0; t < this.count; t++) {
+      const o = t * 9;
+      for (let a = 0; a < 3; a++) {
+        const p0 = positions[o + a],
+          p1 = positions[o + 3 + a],
+          p2 = positions[o + 6 + a];
+        bounds[t * 6 + a] = Math.min(p0, p1, p2);
+        bounds[t * 6 + 3 + a] = Math.max(p0, p1, p2);
+      }
+    }
+    this.bounds = bounds;
     this._stamp = 0;
     this.min = [Infinity, Infinity, Infinity];
     this.max = [-Infinity, -Infinity, -Infinity];
@@ -317,6 +330,7 @@ export class SurfaceLayer {
     const z1 = Math.floor((pz + reach) * inv);
     const stamp = ++this._stamp;
     const P = this.positions;
+    const B = this.bounds;
     let best = reach * reach;
     let found = -1;
     let bu = 0, bv = 0, bw = 0;
@@ -330,6 +344,24 @@ export class SurfaceLayer {
             const t = list[n];
             if (this.seen[t] === stamp) continue;
             this.seen[t] = stamp;
+            // 外接箱までの距離が、いまの最良より遠ければ、この三角形は調べなくてよい
+            const bo = t * 6;
+            const ex = B[bo] - px > 0
+              ? B[bo] - px
+              : px - B[bo + 3] > 0
+              ? px - B[bo + 3]
+              : 0;
+            const ey = B[bo + 1] - py > 0
+              ? B[bo + 1] - py
+              : py - B[bo + 4] > 0
+              ? py - B[bo + 4]
+              : 0;
+            const ez = B[bo + 2] - pz > 0
+              ? B[bo + 2] - pz
+              : pz - B[bo + 5] > 0
+              ? pz - B[bo + 5]
+              : 0;
+            if (ex * ex + ey * ey + ez * ez >= best) continue;
             const o = t * 9;
             const r = closestOnTriangle(
               px,

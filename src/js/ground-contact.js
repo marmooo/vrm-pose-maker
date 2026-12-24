@@ -21,6 +21,81 @@ const KEEP_LOWEST = 8; // レストポーズでいちばん低い頂点は、間
 const _local = new THREE.Vector3();
 const _world = new THREE.Vector3();
 
+/**
+ * 頂点のバインド姿勢での位置(bindMatrix 適用後)とスキンの情報を配列にまとめる。
+ * three.js の getVertexPosition は頂点ごとに多くの計算とオブジェクト生成をするので、
+ * 高さ(y)だけ測る lowestY では、まとめた配列で直接計算する。
+ */
+function packVertices(mesh, indices) {
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+  const n = indices.length;
+  const pos = new Float64Array(n * 3);
+  const bones = new Uint32Array(n * 4);
+  const weights = new Float64Array(n * 4);
+  const v = new THREE.Vector3();
+  indices.forEach((index, i) => {
+    // モーフは使わない(体の最低点には、ほぼ影響しない)。バインド姿勢の位置を取る
+    v.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix);
+    pos.set([v.x, v.y, v.z], i * 3);
+    for (let k = 0; k < 4; k++) {
+      bones[i * 4 + k] = skinIndex.getComponent(index, k);
+      weights[i * 4 + k] = skinWeight.getComponent(index, k);
+    }
+  });
+  return { n, pos, bones, weights };
+}
+
+const _m = new THREE.Matrix4();
+const _bone = new THREE.Matrix4();
+
+/**
+ * メッシュのワールド y を、ボーンごとの 4 要素の行ベクトルで表す(y = q · (x, y, z, 1))。
+ * y_world = row_y(matrixWorld * bindMatrixInverse) * Σ w * boneMatrix * (bindMatrix * p)
+ * なので、row_y をボーンごとに boneMatrix へ畳み込んでおけば、頂点ごとの計算は内積だけになる。
+ */
+function boneRows(mesh) {
+  const boneCount = mesh.skeleton.bones.length;
+  const { bones, boneInverses } = mesh.skeleton;
+  _m.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse);
+  const e = _m.elements;
+  const r0 = e[1], r1 = e[5], r2 = e[9], r3 = e[13];
+  const q = new Float64Array(boneCount * 4 + 1);
+  q[boneCount * 4] = r3; // 平行移動の分は、ウェイトの合計に左右されず 1 回だけ足す
+  for (let b = 0; b < boneCount; b++) {
+    // three.js の applyBoneTransform と同じく、倍精度の行列で求める(boneMatrices は単精度)
+    const bm = _bone.multiplyMatrices(bones[b].matrixWorld, boneInverses[b])
+      .elements;
+    const o = 0;
+    for (let j = 0; j < 4; j++) {
+      // 列優先: 行 i、列 j の要素は bm[o + j * 4 + i]
+      q[b * 4 + j] = r0 * bm[o + j * 4] + r1 * bm[o + j * 4 + 1] +
+        r2 * bm[o + j * 4 + 2];
+    }
+  }
+  return q;
+}
+
+function heightAt(q, { pos, bones, weights }, i) {
+  const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+  let h = q[q.length - 1];
+  for (let k = 0; k < 4; k++) {
+    const w = weights[i * 4 + k];
+    if (w === 0) continue;
+    const o = bones[i * 4 + k] * 4;
+    h += w * (q[o] * x + q[o + 1] * y + q[o + 2] * z + q[o + 3]);
+  }
+  return h;
+}
+
+function lowestOfPacked(q, packed) {
+  let lowest = Infinity;
+  for (let i = 0; i < packed.n; i++) {
+    const h = heightAt(q, packed, i);
+    if (h < lowest) lowest = h;
+  }
+  return lowest;
+}
+
 export class GroundContact {
   /** @param {import('@pixiv/three-vrm').VRM} vrm */
   constructor(vrm) {
@@ -51,6 +126,10 @@ export class GroundContact {
       const { skinIndex, skinWeight } = mesh.geometry.attributes;
       if (!skinIndex || !skinWeight) return;
       mesh.skeleton.update();
+      // 全頂点の高さを、まとめた配列から求める(three.js の getVertexPosition は、頂点ごとに重い)
+      const everyIndex = Array.from({ length: skinIndex.count }, (_, i) => i);
+      const packedAll = packVertices(mesh, everyIndex);
+      const rows = boneRows(mesh);
       /** @type {Map<number, {index:number, y:number}[]>} */
       const byBone = new Map();
       for (let i = 0; i < skinIndex.count; i++) {
@@ -72,8 +151,7 @@ export class GroundContact {
         if (springBones.has(mesh.skeleton.bones[boneIndex]) || spring > 0.5) {
           continue;
         }
-        mesh.getVertexPosition(i, _local);
-        const y = _world.copy(_local).applyMatrix4(mesh.matrixWorld).y;
+        const y = heightAt(rows, packedAll, i);
         let list = byBone.get(boneIndex);
         if (!list) byBone.set(boneIndex, list = []);
         list.push({ index: i, y });
@@ -87,11 +165,16 @@ export class GroundContact {
         list.forEach((v, n) => {
           if (n % stride === 0) coarse.add(v.index);
         });
+        const all = list.map((v) => v.index);
+        const coarseIndices = [...coarse];
         this._groups.push({
           mesh,
           bone: mesh.skeleton.bones[boneIndex],
-          all: list.map((v) => v.index),
-          coarse: [...coarse],
+          all,
+          coarse: coarseIndices,
+          // lowestY 用に、頂点のバインド姿勢の位置とスキンの情報を、配列にまとめておく
+          packedAll: packVertices(mesh, all),
+          packedCoarse: packVertices(mesh, coarseIndices),
         });
       }
     });
@@ -102,23 +185,19 @@ export class GroundContact {
    * 呼ぶ前に、ボーンのワールド行列を最新にしておくこと(vrm.scene.updateMatrixWorld)。
    */
   lowestY() {
-    const updated = new Set();
-    const lowestOf = (mesh, indices) => {
-      if (!updated.has(mesh)) {
+    const rows = new Map();
+    const lowestOf = (mesh, packed) => {
+      let q = rows.get(mesh);
+      if (!q) {
         mesh.skeleton.update();
-        updated.add(mesh);
+        q = boneRows(mesh);
+        rows.set(mesh, q);
       }
-      let lowest = Infinity;
-      for (const index of indices) {
-        mesh.getVertexPosition(index, _local);
-        const y = _world.copy(_local).applyMatrix4(mesh.matrixWorld).y;
-        if (y < lowest) lowest = y;
-      }
-      return lowest;
+      return lowestOfPacked(q, packed);
     };
 
     // 1 段階目: 間引いた点でグループごとの最低点を測る
-    const coarse = this._groups.map((g) => lowestOf(g.mesh, g.coarse));
+    const coarse = this._groups.map((g) => lowestOf(g.mesh, g.packedCoarse));
     const coarseLowest = Math.min(...coarse);
     if (!Number.isFinite(coarseLowest)) return null;
 
@@ -126,7 +205,7 @@ export class GroundContact {
     let lowest = Infinity;
     this._groups.forEach((g, n) => {
       if (coarse[n] > coarseLowest + MARGIN) return;
-      lowest = Math.min(lowest, lowestOf(g.mesh, g.all));
+      lowest = Math.min(lowest, lowestOf(g.mesh, g.packedAll));
     });
     return lowest;
   }
