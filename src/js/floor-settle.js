@@ -313,7 +313,7 @@ export function settleOnFloor(
   const tilt = () => {
     const all = [...regions.values()].flat();
     const stride = Math.max(1, Math.floor(all.length / 1500));
-    const sample = all.filter((v, n) => n % stride === 0);
+    const sample = all.filter((_v, n) => n % stride === 0);
     const pivot = new THREE.Vector3(contact.x, floor, contact.z);
     const cost = () => {
       update();

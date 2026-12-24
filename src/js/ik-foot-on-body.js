@@ -103,7 +103,7 @@ function jointsFor(side, passive, kind, targetSide) {
 }
 
 /** 再現できる乱数(同じ目標なら、同じ姿勢になる) */
-function random(seed) {
+export function random(seed) {
   let s = seed >>> 0;
   return () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;

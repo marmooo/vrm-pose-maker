@@ -563,7 +563,7 @@ export class LightGizmo {
     this._lastY = t.clientY;
   }
 
-  _onTouchEnd(e) {
+  _onTouchEnd(_e) {
     if (!this._dragMode) return;
     if (this._dragMode === "pending") {
       this._setSelected(this._dragLight?.id ?? null);

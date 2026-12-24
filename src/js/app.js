@@ -1618,7 +1618,7 @@ class App {
       }
       const input = document.getElementById("bg-image");
       if (input) input.value = "";
-    } catch (err) {
+    } catch {
       this._showToast(tr("app.bgFailed"), "danger");
     }
   }

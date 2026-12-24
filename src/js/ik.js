@@ -14,8 +14,8 @@
 import * as THREE from "three";
 import { settleOnFloor } from "./floor-settle.js";
 import { getBoneLimit } from "./bone-limits.js";
-import { ContactIndex } from "./contact-index.js";
-import { planFootOnBody } from "./ik-foot-on-body.js";
+import { ContactIndex, forgetSkinCull } from "./contact-index.js";
+import { planFootOnBody, random } from "./ik-foot-on-body.js";
 import { moveWithin } from "./body-collision.js";
 import { captureArm, reachArm } from "./spring-grab.js";
 
@@ -91,7 +91,6 @@ const MEET_FORWARD = [0.1, 0.25, 0.4]; // 体の前へ(m)
 const MEET_SIDE = [0.05, 0.2]; // 足の側へ(m)
 const MEET_HAND_WEIGHT = 0.3; // 手が動く距離を、足の損失に足す重み
 const MEET_PASSES = 10; // 手が足を迎えに行くとき、中間を取り直して解く回数の上限
-const MEET_FOOT_SHARE = 0.35; // 足と手の距離のうち、足が動く割合(残りは手と体幹が動く)
 const FOOT_HIP_MOVE_Y = 0.1; // 足を置くときの、腰を下げやすさ(手のときより大きく動かす)
 const LEG_AXES = {
   upperLeg: { x: 1, y: 0.4, z: 1 },
@@ -2276,7 +2275,7 @@ function isOnTrunkPart(ctx, targets, bodySurface) {
     for (let o = node; o; o = o.parent) if (trunk.has(o)) return true;
     return false;
   };
-  return targets.some((t, ci) =>
+  return targets.some((t) =>
     bodySurface.some(({ name, node, offset, shape }) => {
       if (name !== "head" && name !== "neck") return false;
       if (!node || !offset || !underTrunk(node)) return false;
@@ -3816,7 +3815,6 @@ export class IkManager {
     };
     vrm.scene.updateMatrixWorld(true);
     const base = this._canonicalBase(vrm, e.normal);
-    const palmNormal = e.normal.clone().negate();
     for (const [c, o] of others) this._ensurePoints(vrm, c, o);
 
     // 向きを 30° ごとに試す。seed は解の出発点: 'current' は今の姿勢、'rest' は腕を初期姿勢に戻す、
@@ -4871,6 +4869,17 @@ export class IkManager {
   forget(vrm) {
     this.clear(vrm);
     this._states.delete(vrm);
+    // モデルごとに覚えている姿勢の基準(腰の曲げ・しゃがみ、選んだ体の点)も捨てる。同じモデルを使い回しても、最初と同じ状態から始まる
+    const hips = vrm.humanoid?.getNormalizedBoneNode("hips");
+    if (hips) hipBendState.delete(hips);
+    bodyFrom.delete(vrm);
+    _footCache.delete(vrm);
+    _shinCache.delete(vrm);
+    _scaleCache.delete(vrm);
+    forgetSkinCull(vrm.scene);
+    // 横たわる・起き上がるときの記憶など、モデルに付けた IK の状態(ik で始まるキー)
+    const u = vrm.scene.userData;
+    for (const key of Object.keys(u)) if (key.startsWith("ik")) delete u[key];
   }
 
   /** 編集中のモデルのマーカー(クリック判定用) */
@@ -5623,10 +5632,7 @@ export class IkManager {
     }
     const hips = vrm.humanoid.getNormalizedBoneNode("hips");
     const hasHip = !!captureHipBend(vrm);
-    const goals = active.map(([chain, e]) => {
-      this._ensurePoints(vrm, chain, e);
-      return { ...this._goal(chain, e), planted: isPlanted(e) };
-    });
+    for (const [chain, e] of active) this._ensurePoints(vrm, chain, e);
     const surfaces = this._surfaces(vrm) ?? null;
     const flip = vrm.meta?.metaVersion === "0" ? -1 : 1;
     const nodes = Object.keys(vrm.humanoid.humanBones)
@@ -5889,10 +5895,9 @@ export class IkManager {
       };
       // 脚や体を避けながら解く。触れる相手(足)が体の一部なので、避けると近づけない。届かなかったときだけ、避けずに解き直す
       const d1 = run(body);
-      let d2 = null;
       if (d1 > 0.02) {
         restore(best.poses);
-        d2 = run(null);
+        run(null);
       }
     }
   }
@@ -5992,7 +5997,9 @@ export class IkManager {
       const gi = feet.findIndex(([c]) => c === chain);
       if (!upper || !lower || !foot || !lu || !ll || !lf || gi < 0) continue;
       const tg = goals[gi].target;
-      const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+      // 再現できる乱数(同じ目標なら、同じ姿勢になる。テストの結果も、実行のたびに変わらない)
+      const next = random(17 + gi);
+      const rnd = (r) => r[0] + next() * (r[1] - r[0]);
       const eu = new THREE.Euler();
       const top = [];
       restore(saved, oldState);
@@ -6232,7 +6239,7 @@ export class IkManager {
       supports.some((n, i) =>
         n.getWorldPosition(_hv1).distanceTo(supportAt[i]) > RETRY_SUPPORT_MOVE
       );
-    let moved = supportMoved();
+    const moved = supportMoved();
     if (!next || moved || sum(next) > before * 0.8) {
       all.forEach((n, i) => {
         n.quaternion.copy(saved[i][0]);
@@ -7100,7 +7107,7 @@ export class IkManager {
         }, surfaces)
       );
     vrm.scene.updateMatrixWorld(true);
-    let before = deepest();
+    const before = deepest();
     if (before.every((d) => d <= RELEASE_DEPTH)) return stuck; // 入っていない
     const snap = this._snapshot(vrm);
     const d0 = dist();

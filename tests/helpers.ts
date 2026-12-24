@@ -46,7 +46,28 @@ const stubTextures = () => ({
   loadTexture: () => Promise.resolve(new THREE.Texture()),
 });
 
-export async function loadVrm(file: string) {
+// 読み込み(パース)と、体の表面・接地の当たり判定の構築は重い(1 回 1〜2 秒)ので、同じファイルは使い回す。
+// 姿勢などの状態は、createRig の reset() で最初に戻る(アプリがモデルを切り替えるときと同じ)。
+// NO_CACHE=1 で、毎回読み込み直す(キャッシュのせいで結果が変わっていないかを調べる用)
+const USE_CACHE = !Deno.env.get("NO_CACHE");
+const vrmCache = new Map<string, Promise<any>>();
+const rigParts = new WeakMap<
+  object,
+  {
+    contact: GroundContact;
+    host: any;
+    origin: { p: THREE.Vector3; q: THREE.Quaternion };
+  }
+>();
+
+export function loadVrm(file: string) {
+  if (!USE_CACHE) return loadVrmFresh(file);
+  let p = vrmCache.get(file);
+  if (!p) vrmCache.set(file, p = loadVrmFresh(file));
+  return p;
+}
+
+async function loadVrmFresh(file: string) {
   const bytes = await Deno.readFile(new URL(file, VRM_DIR));
   const loader = createGLTFLoader();
   loader.register(stubTextures);
@@ -86,10 +107,20 @@ const NEXT_BONE: Record<string, string> = {
 
 /** IK と接地だけを持つ、小さな実行環境 */
 export function createRig(vrm: any, { ground = true } = {}) {
-  const contact = new GroundContact(vrm);
-  // 体の表面の当たり判定は、アプリ(SceneManager)と同じ作り方を使う。画面は要らないので、メソッドだけ借りる
-  const surfaceHost: any = Object.create(SceneManager.prototype);
-  surfaceHost._bodySurfaces = new WeakMap();
+  let parts = USE_CACHE ? rigParts.get(vrm) : undefined;
+  if (!parts) {
+    // 体の表面の当たり判定は、アプリ(SceneManager)と同じ作り方を使う。画面は要らないので、メソッドだけ借りる
+    const host: any = Object.create(SceneManager.prototype);
+    host._bodySurfaces = new WeakMap();
+    // 最初の置き場所(前のケースの持ち上げが残った位置ではなく、読み込んだままの位置)を覚えておく
+    const origin = {
+      p: vrm.scene.position.clone(),
+      q: vrm.scene.quaternion.clone(),
+    };
+    parts = { contact: new GroundContact(vrm), host, origin };
+    if (USE_CACHE) rigParts.set(vrm, parts);
+  }
+  const { contact, host: surfaceHost, origin } = parts;
   const callbacks = {
     getBodySurface: () => surfaceHost.getBodySurface(vrm),
     getContactMeshes: () => {
@@ -114,11 +145,6 @@ export function createRig(vrm: any, { ground = true } = {}) {
     onChange: () => {},
   };
   const ik = new IkManager(new THREE.Scene(), callbacks);
-  const origin = {
-    p: vrm.scene.position.clone(),
-    q: vrm.scene.quaternion.clone(),
-  };
-
   /** アプリの 1 フレーム: IK → 姿勢の反映 → 接地(持ち上げ) */
   const frame = () => {
     ik.apply(vrm);

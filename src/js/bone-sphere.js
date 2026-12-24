@@ -837,7 +837,9 @@ export class BoneSphere {
       const box = new THREE.Box3().setFromObject(vrm.scene);
       const h = box.getSize(new THREE.Vector3()).y;
       if (h > 0.1 && h < 10) return h;
-    } catch (_) {}
+    } catch (_) {
+      // 失敗しても続ける
+    }
     return 1.6;
   }
 

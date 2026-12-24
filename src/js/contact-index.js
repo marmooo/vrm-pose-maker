@@ -55,6 +55,13 @@ function skinCull(mesh) {
   return c;
 }
 
+/** モデルのスキンの、頂点の分類の記憶を捨てる(次に使うとき、そのときの姿勢で求め直す) */
+export function forgetSkinCull(root) {
+  root.traverse((o) => {
+    if (o.isSkinnedMesh) _skinCull.delete(o);
+  });
+}
+
 export class ContactIndex {
   /**
    * @param {THREE.Vector3} center 集める範囲の中心

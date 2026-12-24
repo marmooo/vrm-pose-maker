@@ -587,9 +587,9 @@ export class SurfaceColliderShape {
     dz = worstLayer.dirZ;
 
     // 向きを、ボーン座標からワールド座標へ(法線の変換: 逆行列の転置)
-    let ox = dx * e[0] / sx2 + dy * e[4] / sy2 + dz * e[8] / sz2;
-    let oy = dx * e[1] / sx2 + dy * e[5] / sy2 + dz * e[9] / sz2;
-    let oz = dx * e[2] / sx2 + dy * e[6] / sy2 + dz * e[10] / sz2;
+    const ox = dx * e[0] / sx2 + dy * e[4] / sy2 + dz * e[8] / sz2;
+    const oy = dx * e[1] / sx2 + dy * e[5] / sy2 + dz * e[9] / sz2;
+    const oz = dx * e[2] / sx2 + dy * e[6] / sy2 + dz * e[10] / sz2;
     const ol = Math.hypot(ox, oy, oz) || 1;
     target.set(ox / ol, oy / ol, oz / ol);
     return -worst * scale;
@@ -1038,7 +1038,7 @@ export class SphereCloudShape {
     return "sphere-cloud";
   }
 
-  calculateCollision(_colliderMatrix, tail, objectRadius, target) {
+  calculateCollision(_colliderMatrix, tail, _objectRadius, target) {
     let deepest = 0;
     const n = this._normal;
     for (const c of this.spheres) {
@@ -1121,7 +1121,7 @@ export class StrandCollisionShape {
    * 先端が tip にあるときの、縁の点のうち表面にいちばん深く刺さっている点の深さ(負。刺さっていなければ 0 以上)を返し、
    * その点を押し出す向きを normalOut に入れる。ボーンの向きは、今の向きから tip の向きへの最小の回転で予測する。
    */
-  _depthAt(tip, head, axis, length, normalOut) {
+  _depthAt(tip, head, axis, _length, normalOut) {
     const p = this._point;
     const n = this._normal;
     const world = this._world;
@@ -1175,7 +1175,7 @@ export class StrandCollisionShape {
     return worst;
   }
 
-  calculateCollision(_colliderMatrix, tail, objectRadius, target) {
+  calculateCollision(_colliderMatrix, tail, _objectRadius, target) {
     const e = this.bone.matrixWorld.elements;
     const scale = (Math.hypot(e[0], e[1], e[2]) + Math.hypot(e[4], e[5], e[6]) +
       Math.hypot(e[8], e[9], e[10])) / 3;
@@ -1247,7 +1247,7 @@ export class StrandCollisionShape {
     const base = this._base.copy(tail);
     for (let direction = 0; direction < STRAND_DIRECTIONS; direction++) {
       // いちばん深く刺さっている点の向きへ、ちょうど外に出る量だけ押し出す(出なければ、別の点の向きでもう一度)
-      let depth = this._depthAt(tip, head, axis, length, push);
+      const depth = this._depthAt(tip, head, axis, length, push);
       if (depth >= -STRAND_TOLERANCE) break;
       const heading = this._heading.copy(push);
       base.copy(tip);
