@@ -41,16 +41,16 @@ export class IkInput {
     this._ndc = new THREE.Vector2();
 
     canvas.addEventListener("mousedown", (e) => this._onDown(e, e), true);
-    window.addEventListener("mousemove", (e) => this._onMove(e));
-    window.addEventListener("mouseup", (e) => this._onUp(e));
+    addEventListener("mousemove", (e) => this._onMove(e));
+    addEventListener("mouseup", (e) => this._onUp(e));
     canvas.addEventListener("touchstart", (e) => {
       if (e.touches.length === 1) this._onDown(e, e.touches[0]);
     }, { capture: true, passive: false });
-    window.addEventListener("touchmove", (e) => {
+    addEventListener("touchmove", (e) => {
       if (e.touches.length === 1) this._onMove(e.touches[0]);
     }, { passive: false });
-    window.addEventListener("touchend", (e) => this._onUp(e.changedTouches[0]));
-    window.addEventListener("keydown", (e) => {
+    addEventListener("touchend", (e) => this._onUp(e.changedTouches[0]));
+    addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         this.cancelPlacing();
         this.cancelPickingFrom();

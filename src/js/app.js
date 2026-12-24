@@ -906,7 +906,7 @@ class App {
     );
 
     // キーボードショートカット
-    window.addEventListener("keydown", (e) => this._onKeyDown(e));
+    addEventListener("keydown", (e) => this._onKeyDown(e));
   }
 
   /** プロジェクトファイル(.vrmposer.json)を読み込む。 */
@@ -1067,22 +1067,22 @@ class App {
       depth = 0;
       overlay?.classList.add("d-none");
     };
-    window.addEventListener("dragenter", (e) => {
+    addEventListener("dragenter", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth++;
       overlay?.classList.remove("d-none");
     });
-    window.addEventListener("dragover", (e) => {
+    addEventListener("dragover", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     });
-    window.addEventListener("dragleave", (e) => {
+    addEventListener("dragleave", (e) => {
       if (!hasFiles(e)) return;
       if (--depth <= 0) hide();
     });
-    window.addEventListener("drop", (e) => {
+    addEventListener("drop", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       hide();
@@ -2892,7 +2892,7 @@ class App {
     const encoded = relativePath.split("/").map((seg) =>
       encodeURIComponent(seg)
     ).join("/");
-    return new URL(encoded, new URL(ANIMATION_LIST_URL, window.location.href))
+    return new URL(encoded, new URL(ANIMATION_LIST_URL, location.href))
       .href;
   }
 
@@ -3709,6 +3709,6 @@ class App {
 }
 
 // アプリ起動
-window.addEventListener("DOMContentLoaded", () => {
+addEventListener("DOMContentLoaded", () => {
   new App();
 });

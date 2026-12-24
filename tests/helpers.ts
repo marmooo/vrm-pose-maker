@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-explicit-any -- three.js / VRM の JS 側は型がないので、テストでは any で扱う
 /**
  * helpers.ts - ブラウザなしで、VRM を読み込み、IK と床合わせ(接地)を動かすための最小の組み立て
  *

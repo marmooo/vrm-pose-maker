@@ -400,8 +400,8 @@ export class LightGizmo {
   _bindEvents() {
     const c = this._canvas;
     c.addEventListener("mousedown", (e) => this._onDown(e));
-    window.addEventListener("mousemove", (e) => this._onMove(e));
-    window.addEventListener("mouseup", (e) => this._onUp(e));
+    addEventListener("mousemove", (e) => this._onMove(e));
+    addEventListener("mouseup", (e) => this._onUp(e));
 
     c.addEventListener("touchstart", (e) => this._onTouchStart(e), {
       passive: false,
