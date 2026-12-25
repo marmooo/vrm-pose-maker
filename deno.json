@@ -1,5 +1,6 @@
 {
   "imports": {
+    "@std/path": "jsr:@std/path@^1.1.6",
     "three": "npm:three@0.186.0",
     "three/addons/": "npm:/three@0.186.0/examples/jsm/",
     "@pixiv/three-vrm": "npm:@pixiv/three-vrm@3.5.5"

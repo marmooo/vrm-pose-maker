@@ -1,4 +1,4 @@
-import { fromFileUrl } from "jsr:@std/path";
+import { fromFileUrl } from "@std/path";
 
 const root = fromFileUrl(new URL("../src/vrm", import.meta.url));
 const quality = 90;
