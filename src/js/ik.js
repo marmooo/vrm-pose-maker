@@ -55,6 +55,12 @@ const HIP_BEND_RANGE = [0, 1.4]; // rad(0° 〜 80°。後ろへは反らさな�
 const STANCE_RADIUS = 0.2;
 const BLOCK_DEPTH = 0.01; // 腕の入り込みがこれ(m)より深いと、体を突き抜けているとみなして、立ち位置を変える
 const SELF_TRUNK = ["spine", "chest", "upperChest"];
+// 腕を体の後ろの床へつくとき、立ったままでは腰が床の下へ沈むので、先に座る(脚を前へ投げ出し、上体を後ろへ倒す)。
+// 座る姿勢の、股関節の曲げ(rad)・ひざの曲げ(rad)・上体を倒す角度の候補(rad)
+const SEAT_HIP = 1.5;
+const SEAT_KNEE = 0.15;
+const SEAT_LEANS = [0.6, 0.3, 0.9];
+const SEAT_SINK = 0.05; // 立ったまま床に付けて、体がこれ(m)以上床の下へ沈むときだけ、座る
 const SELF_WEIGHT = 2; // 太ももや膝が自分の胴にめり込む深さ(m)を、目標の誤差(m)に対してどれだけ重く見るか
 // [脚の骨, 次の骨(あれば、その間の t の位置), t, 半径]
 const SELF_LEG_SAMPLES = [
@@ -5006,9 +5012,17 @@ export class IkManager {
         ]
         : [],
     );
+    // 腕を床へつくとき、立ったままだと体が床の下へ沈むなら、先に座る姿勢を作って、腕だけ解き直す
+    const seated = arm
+      ? this._seatFirst(vrm, enabled, chain, e, groups, picked, lock, flip)
+      : false;
+    if (seated) fixed.add("trunk");
+    const contact = seated
+      ? getEndPoint(vrm, chain, e.part).position
+      : placed.position;
     settleOnFloor(vrm, {
       groups,
-      contact: placed.position,
+      contact,
       floor,
       fixed,
       lower: !!(lowerLeg || arm),
@@ -5018,6 +5032,94 @@ export class IkManager {
     });
     hipBendState.delete(vrm.humanoid.getNormalizedBoneNode("hips"));
     return true;
+  }
+
+  /**
+   * 体を床に付けたあとの、体のいちばん低い点の沈み(m)。0 なら沈んでいない
+   * (持ち上げは、いったんやめて測る)
+   */
+  _sinkAfterSettle(vrm, _enabled, chain, e, groups, _picked, lock, flip, fixed) {
+    const end = getEndPoint(vrm, chain, e.part);
+    const placed = this._placeOnTarget(vrm, e, end);
+    settleOnFloor(vrm, {
+      groups,
+      contact: placed.position,
+      floor: 0,
+      fixed,
+      lower: true,
+      lock,
+      radius: 0.05,
+      clamp: (node, name) => clampToLimit(node, name, flip),
+    });
+    const low = this._callbacks.getLowestY?.(vrm) ?? 0;
+    return Math.max(0, vrm.scene.userData.groundLift || 0, -low);
+  }
+
+  /**
+   * 腕(を床へ付けるとき)、立ったままだと体が床の下へ沈む(接地で全身が持ち上がる)なら、座る姿勢を先に作って、腕だけ解き直す。
+   * 座る姿勢は、脚を前へ投げ出し、上体を後ろへ倒したもの(倒す角度は、いちばん沈まないものを選ぶ)。
+   * @returns {boolean} 座る姿勢に変えたとき true
+   */
+  _seatFirst(vrm, enabled, chain, e, groups, picked, lock, flip) {
+    const hips = vrm.humanoid.getNormalizedBoneNode("hips");
+    if (!hips || !groups) return false;
+    const fixed = new Set();
+    for (const [c] of enabled) {
+      const { side, foot, body } = IK_CHAINS[c];
+      if (!body) fixed.add(`${side}${foot ? "Leg" : "Arm"}`);
+    }
+    const standing = this._snapshot(vrm);
+    const sink = (fix) =>
+      this._sinkAfterSettle(
+        vrm,
+        enabled,
+        chain,
+        e,
+        groups,
+        picked,
+        lock,
+        flip,
+        fix,
+      );
+    // 立ったままの沈み(すでに済ませた settle の続きではなく、いまの姿勢のまま測る)
+    const base = sink(fixed);
+    this._restoreSnapshot(vrm, standing);
+    vrm.humanoid.update();
+    vrm.scene.updateMatrixWorld(true);
+    if (base < SEAT_SINK) return false;
+    let best = { sink: base, snap: standing };
+    for (const lean of SEAT_LEANS) {
+      this._restoreSnapshot(vrm, standing);
+      const node = (n) => vrm.humanoid.getNormalizedBoneNode(n);
+      for (const side of ["left", "right"]) {
+        node(`${side}UpperLeg`).rotation.x = (lean - SEAT_HIP) * flip;
+        node(`${side}LowerLeg`).rotation.x = SEAT_KNEE * flip;
+      }
+      node("hips").rotation.x = -lean * flip;
+      vrm.humanoid.update();
+      vrm.scene.updateMatrixWorld(true);
+      // 体のいちばん低いところを床へ(腰を平行移動する)
+      const low = this._callbacks.getLowestY?.(vrm);
+      if (low != null) {
+        const world = hips.getWorldPosition(new THREE.Vector3());
+        world.y += floorOf(vrm) - low;
+        hips.position.copy(hips.parent.worldToLocal(world));
+      }
+      hipBendState.delete(hips);
+      vrm.humanoid.update();
+      vrm.scene.updateMatrixWorld(true);
+      // 腕だけ解く(腰・脚は動かさない)
+      for (let i = 0; i < 4; i++) {
+        if (!this._solveAll(vrm, enabled, false)) break;
+      }
+      const seatFixed = new Set([...fixed, "trunk"]);
+      const s = sink(seatFixed);
+      if (s < best.sink - 0.005) best = { sink: s, snap: this._snapshot(vrm) };
+    }
+    this._restoreSnapshot(vrm, best.snap);
+    vrm.humanoid.update();
+    vrm.scene.updateMatrixWorld(true);
+    return best.snap !== standing;
   }
 
   /**
@@ -5274,7 +5376,8 @@ export class IkManager {
     const missed = e.legJob.fallback;
     const start = e.legJob;
     e.legJob = null;
-    if (!value) {
+    // 近づいただけの解は、今の解き方でも近くまで届いた姿勢(missed)があれば、そちらを採る
+    if (!value || (value.near && missed)) {
       if (!missed) return null;
       this._restoreSnapshot(vrm, missed.solved);
       vrm.humanoid.update();

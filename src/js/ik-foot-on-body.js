@@ -22,6 +22,7 @@ const ARM_WEIGHT = 0.04; // 同、腕(今の姿勢から。足を寄せる前に
 const SUPPORT_WEIGHT = 0.25; // 立つ足を水平に保つ重み
 export const REACHED = 0.03; // 足と目標の距離(m)が、これ以下なら届いたとみなす
 export const MAX_DEPTH = 0.025; // 体どうしのめり込み(m)の許容
+export const NEAR = 0.08; // 届かなかったときも、これ(m)以内まで寄せた姿勢は、足が床のままよりはるかに良いので、近づいた姿勢として返す
 const MAX_UNDER = 0.02; // 床の下へ入る量(m)の許容
 
 const LEG = /^(left|right)(UpperLeg|LowerLeg|Foot)$/;
@@ -505,8 +506,17 @@ export function* planFootOnBody(
   }
   restore();
   // あとわずか(1.5 倍まで)で届かない解は、届かせられなかった姿勢(足が床のまま)より、はるかに良いので採る
-  if (!best || !good(best, 1.5)) return null;
+  if (!best) return null;
+  // 届いた(あとわずかを含む)解でなくても、体にめり込まず、床の下にも入らず、NEAR 以内まで寄せた解は、近づいた姿勢として返す
+  const near = !good(best, 1.5);
+  if (
+    near &&
+    !(best.error <= NEAR && best.depth <= MAX_DEPTH &&
+      best.under <= MAX_UNDER &&
+      best.facing > 0.3)
+  ) return null;
   return {
+    near,
     sit: best.sit,
     error: best.error,
     depth: best.depth,
