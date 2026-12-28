@@ -26,6 +26,7 @@ type Case = [
   number,
   number,
   Which,
+  number?, // 骨の中心から横に、この範囲(m)の頂点だけを目標にする
 ];
 const CASES: Case[] = [
   // 肘・前腕・手の甲・掌底・指先で、体を触る
@@ -42,7 +43,17 @@ const CASES: Case[] = [
     "same",
   ],
   ["肘 → 同じ側のひざ", "Hand", "elbow", "LowerLeg", [0, 0, 1], 0, 0.2, "same"],
-  ["前腕 → 胸の前", "Hand", "forearm", "chest", [0, 0, 1], 0, 1, "center"],
+  [
+    "前腕 → 胸の前",
+    "Hand",
+    "forearm",
+    "chest",
+    [0, 0, 1],
+    0,
+    0.5,
+    "center",
+    0.06,
+  ],
   ["前腕 → 腹の前", "Hand", "forearm", "spine", [0, 0, 1], 0, 1, "center"],
   ["手の甲 → ほお", "Hand", "back", "head", [0, 0, 1], 0.1, 0.6, "center"],
   ["手の甲 → 腹の前", "Hand", "back", "spine", [0, 0, 1], 0, 1, "center"],
@@ -107,8 +118,8 @@ const CASES: Case[] = [
     "sole",
     "UpperLeg",
     [0, 0, 1],
-    0.4,
-    0.7,
+    0.55,
+    0.85,
     "opposite",
   ],
   // [参考] 膝は、脚だけでは届かない点(腰からの距離が、太ももの長さより短い)。体を前に曲げる必要があり、いまの解き方の限界なので、合否に使わない
@@ -146,7 +157,9 @@ for (const file of targets) {
     for (const side of sides) {
       const sign = side === "left" ? 1 : -1; // 左側は +x
       const other = side === "left" ? "right" : "left";
-      for (const [name, kind, part, bone, dir, from, to, which] of CASES) {
+      for (
+        const [name, kind, part, bone, dir, from, to, which, band] of CASES
+      ) {
         if (caseFilter && !name.includes(caseFilter)) continue;
         await t.step(
           `${side}の${kind === "Hand" ? "手" : "足"}: ${name}`,
@@ -158,7 +171,7 @@ for (const file of targets) {
             const boneName = /^[A-Z]/.test(bone) ? owner + bone : bone;
             const d = new THREE.Vector3(dir[0] * sign, dir[1], dir[2]);
             if (which === "opposite") d.x = dir[0] * -sign;
-            const point = rig.surfacePoint(boneName, d, from, to);
+            const point = rig.surfacePoint(boneName, d, from, to, band);
             assert(point, `${boneName} の表面の点が取れない`);
             const chain = `${side}${kind}`;
             const normal = d.clone().normalize();

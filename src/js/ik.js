@@ -1081,6 +1081,16 @@ const HAND_SUPPORT_BONES = [
 const HAND_SUPPORT_BAND = 0.03; // 手のひら側の端から、この範囲の頂点だけを接触の判定に使う(m)
 const HAND_SUPPORT_MAX = 160;
 
+/** collectHandPoints の点が、どのノードの座標か(手のひらなら手、肘・前腕・体の点なら、その部位のノード) */
+function handPointsNode(vrm, chainName, part = "center") {
+  const spec = IK_CHAINS[chainName];
+  const limb = limbPart(chainName, part);
+  const body = spec?.body ? bodyDef(vrm, part) : null;
+  return vrm.humanoid.getNormalizedBoneNode(
+    body ? body.node : limb ? `${spec.side}${limb.node}` : spec.end,
+  );
+}
+
 /**
  * 手のひら側の頂点を、手のボーンの座標で集める。面に置くとき、手の実際のメッシュが面に触れるようにするのに使う。
  * 手のひらと指の付け根までを使う(指先は、曲がっていても面に食い込ませる)。
@@ -3676,15 +3686,22 @@ export class IkManager {
       }
     }
     if (!best) return;
-    const trunk = TRUNK_BONES.map((b) => vrm.humanoid.getNormalizedBoneNode(b))
-      .filter(Boolean);
+    // 体幹: 背骨・胸と、腰(脚は除く。腰の骨についた下腹・お尻は、腰を動かすと目標ごと動く)
+    const hipsY = vrm.humanoid.getNormalizedBoneNode("hips")
+      .getWorldPosition(_hv1).y;
+    const under = (names) =>
+      names.map((b) => vrm.humanoid.getNormalizedBoneNode(b)).filter(Boolean)
+        .some((t) => {
+          for (let o = best; o; o = o.parent) if (o === t) return true;
+          return false;
+        });
     e.anchor = {
       name: bestName,
       node: best,
-      trunk: trunk.some((t) => {
-        for (let o = best; o; o = o.parent) if (o === t) return true;
-        return false;
-      }),
+      // 腰の骨についた点は、腰より上(下腹・腰まわり)だけ体幹の目標とする。腰より下(太ももの付け根・お尻の下)は、腰を曲げて近づけるので固定しない
+      trunk: under(TRUNK_BONES) ||
+        (under(["hips"]) && !under(["leftUpperLeg", "rightUpperLeg"]) &&
+          e.target.y >= hipsY),
       own: (() => {
         for (let o = best; o; o = o.parent) if (o === vrm.scene) return true;
         return false;
@@ -5038,7 +5055,17 @@ export class IkManager {
    * 体を床に付けたあとの、体のいちばん低い点の沈み(m)。0 なら沈んでいない
    * (持ち上げは、いったんやめて測る)
    */
-  _sinkAfterSettle(vrm, _enabled, chain, e, groups, _picked, lock, flip, fixed) {
+  _sinkAfterSettle(
+    vrm,
+    _enabled,
+    chain,
+    e,
+    groups,
+    _picked,
+    lock,
+    flip,
+    fixed,
+  ) {
     const end = getEndPoint(vrm, chain, e.part);
     const placed = this._placeOnTarget(vrm, e, end);
     settleOnFloor(vrm, {
@@ -5765,7 +5792,7 @@ export class IkManager {
       for (const [, e] of active) this._followAnchor(e);
       const miss = active.map(([chain, e], i) => {
         if (!e.handPoints || e.part === "fingers") return results[i].posErr;
-        const node = vrm.humanoid.getNormalizedBoneNode(IK_CHAINS[chain].end);
+        const node = handPointsNode(vrm, chain, e.part);
         let d = Infinity;
         for (let k = 0; k < e.handPoints.length; k += 3) {
           _hv1.set(e.handPoints[k], e.handPoints[k + 1], e.handPoints[k + 2])
@@ -6479,7 +6506,7 @@ export class IkManager {
    */
   _contactMiss(vrm, chain, e) {
     if (e.handPoints && e.part !== "fingers" && !IK_CHAINS[chain].foot) {
-      const node = vrm.humanoid.getNormalizedBoneNode(IK_CHAINS[chain].end);
+      const node = handPointsNode(vrm, chain, e.part);
       let d = Infinity;
       for (let k = 0; k < e.handPoints.length; k += 3) {
         _hv1.set(e.handPoints[k], e.handPoints[k + 1], e.handPoints[k + 2])

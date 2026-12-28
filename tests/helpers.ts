@@ -383,17 +383,27 @@ export function createRig(vrm: any, { ground = true } = {}) {
     /**
      * 体の部位の表面の点を返す。部位(ボーン)に付いた頂点のうち、方向 dir にいちばん出ているもの。
      * from〜to: 骨の根元から先までの割合の範囲(膝だけ、など)。点の向きは dir(外向き)。
+     * band: 骨の中心から横(x)に、これ(m)以内の頂点だけを使う(胸の中央など、端の飾りや肩を除く)。
      */
-    surfacePoint(bone: string, dir: THREE.Vector3, from = 0, to = 1) {
+    surfacePoint(
+      bone: string,
+      dir: THREE.Vector3,
+      from = 0,
+      to = 1,
+      band = Infinity,
+    ) {
       vrm.scene.updateMatrixWorld(true);
       contact.lowestY();
       const raw = vrm.humanoid.getRawBoneNode(bone);
       const nb = vrm.humanoid.getNormalizedBoneNode(bone);
-      const child = CHILD_BONE[bone.replace(/^(left|right)/, "")];
+      const base = bone.replace(/^(left|right)/, "");
+      const child = CHILD_BONE[base.charAt(0).toUpperCase() + base.slice(1)];
       const side = bone.match(/^(left|right)/)?.[1] ?? "";
       const a = nb.getWorldPosition(new THREE.Vector3());
       const b = child
-        ? vrm.humanoid.getNormalizedBoneNode(side + child)?.getWorldPosition(
+        ? vrm.humanoid.getNormalizedBoneNode(
+          side ? side + child : child.charAt(0).toLowerCase() + child.slice(1),
+        )?.getWorldPosition(
           new THREE.Vector3(),
         )
         : null;
@@ -407,10 +417,11 @@ export function createRig(vrm: any, { ground = true } = {}) {
         g.mesh.skeleton.update();
         for (const i of g.all) {
           g.mesh.getVertexPosition(i, v).applyMatrix4(g.mesh.matrixWorld);
-          if (axis && len2 > 0) {
+          if (axis && len2 > 0 && (side || from > 0 || to < 1)) {
             const t = v.clone().sub(a).dot(axis) / len2;
             if (t < from || t > to) continue;
           }
+          if (Math.abs(v.x - a.x) > band) continue;
           const score = v.dot(dir);
           if (score > bestScore) {
             bestScore = score;
