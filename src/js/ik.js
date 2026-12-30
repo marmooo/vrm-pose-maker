@@ -257,6 +257,7 @@ const LEG_NEAR = 0.06;
 /** 膝・すねの位置は骨の上の点なので、表面までの半径の分(m)は、届いているものとして数える */
 const LEG_LIMB = 0.06;
 const PLAN_MOVE = 0.01; // 目標がこれ(m)以上動いたら、解き直す
+const TOGETHER_FRAMES_LONG = 60; // 手の記憶を捨てて解き直すときの、落ち着かせるフレーム数の上限
 const TOGETHER_FRAMES = 12; // 手と足を初期姿勢から解き直すとき、落ち着かせるフレーム数の上限
 const PLAN_DONE = 0.015; // 解の悪さ(m)がこれより小さければ、ほかの初期姿勢は試さない
 // 試す初期姿勢 [前屈(rad), 腰を下げる量, お尻を引く量, 腕を膝の外へ回す量(m)](2・3 番目は、脚の長さに対する割合)
@@ -6413,14 +6414,31 @@ export class IkManager {
   _retryTogether(vrm, enabled, canMove) {
     let pending = false;
     if (enabled.length > 1) {
-      pending = this._retryTogetherOnce(vrm, enabled, canMove, false);
+      pending = this._retryTogetherOnce(vrm, enabled, canMove, false, false);
     }
     // それでも届かなければ、腰から前に折る(前屈)を使いやすくして解き直す。しゃがむより前屈のほうが、足首の可動域の中で床の低い所へ届く
-    return this._retryTogetherOnce(vrm, enabled, canMove, true) || pending;
+    pending = this._retryTogetherOnce(vrm, enabled, canMove, true, false) ||
+      pending;
+    // 手と足を指定していて、まだ届かなければ、手の解き方の記憶も捨てて、時間をかけて解き直す
+    if (
+      (enabled.length === 1 && enabled[0][1].target.y < floorOf(vrm) + 0.3) ||
+      enabled.some(([chain]) => IK_CHAINS[chain].foot)
+    ) {
+      pending = this._retryTogetherOnce(vrm, enabled, canMove, false, true) ||
+        pending;
+      pending = this._retryTogetherOnce(vrm, enabled, canMove, true, true) ||
+        pending;
+    }
+    return pending;
   }
 
-  _retryTogetherOnce(vrm, enabled, canMove, fold) {
-    const keyName = fold ? "ikFoldKey" : "ikTogetherKey";
+  /**
+   * @param {boolean} fold 前屈を使いやすくするか
+   * @param {boolean} forget 手の解き方の記憶(保持した腕の姿勢・止まった判定など)を捨てて、長めに解くか
+   */
+  _retryTogetherOnce(vrm, enabled, canMove, fold, forget) {
+    const keyName = (fold ? "ikFoldKey" : "ikTogetherKey") +
+      (forget ? "Forget" : "");
     const feet = enabled.filter(([chain]) => IK_CHAINS[chain].foot);
     if (feet.length === enabled.length) return false;
     const u = vrm.scene.userData;
@@ -6461,11 +6479,22 @@ export class IkManager {
     vrm.scene.updateMatrixWorld(true);
     u.groundLift = 0;
     vrm.scene.position.y -= userData.groundLift || 0;
+    if (forget) {
+      for (const [, e] of enabled) {
+        e.hold = e.good = null;
+        e.holdSwing = undefined;
+        this._resetSolveState(vrm, e);
+      }
+    }
     // 足を先に置いてから、全部を解く。接地の持ち上げ(アプリがフレームごとにすること)も、同じように行う
     if (feet.length) this._solveAll(vrm, feet, canMove);
     let stable = false; // 解き直した姿勢が、解いても動かなくなったか(ゆれ続ける解は採用しない)
     HIP_BEND_AXES.x = fold ? HIP_BEND_FOLD : HIP_BEND_DEFAULT;
-    for (let i = 0; i < TOGETHER_FRAMES; i++) {
+    for (
+      let i = 0;
+      i < (forget ? TOGETHER_FRAMES_LONG : TOGETHER_FRAMES);
+      i++
+    ) {
       const sigNow = this._signature(vrm, enabled);
       this._solveAll(vrm, enabled, canMove);
       const low = lowest();
@@ -6483,7 +6512,24 @@ export class IkManager {
     }
     HIP_BEND_AXES.x = HIP_BEND_DEFAULT;
     u[keyName] = key;
-    if (stable && worst() < before * 0.7) return false;
+    const after = worst();
+    if (Deno.env.get("DBG")) {
+      console.log(
+        "TOG",
+        fold,
+        forget,
+        before.toFixed(3),
+        after.toFixed(3),
+        stable,
+      );
+    }
+    // 明らかに良くなったときだけ採用する。記憶を捨てた解き直しは、悪さが 5 cm 未満に収まって少しでも良くなれば採用する
+    if (
+      stable &&
+      (after < before * 0.7 || (forget && after < before && after < 0.05))
+    ) {
+      return false;
+    }
     this._restoreSnapshot(vrm, snap);
     if (hipState && hip) {
       // 腰の状態は、値だけを戻す(settleHipBend で脚を計算し直すと、足の鎖で決めた脚の姿勢が変わる)

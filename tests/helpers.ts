@@ -396,6 +396,9 @@ export function createRig(vrm: any, { ground = true } = {}) {
       contact.lowestY();
       const raw = vrm.humanoid.getRawBoneNode(bone);
       const nb = vrm.humanoid.getNormalizedBoneNode(bone);
+      const upperChest = bone === "chest"
+        ? vrm.humanoid.getRawBoneNode("upperChest")
+        : null;
       const base = bone.replace(/^(left|right)/, "");
       const child = CHILD_BONE[base.charAt(0).toUpperCase() + base.slice(1)];
       const side = bone.match(/^(left|right)/)?.[1] ?? "";
@@ -413,7 +416,10 @@ export function createRig(vrm: any, { ground = true } = {}) {
       let bestScore = -Infinity;
       const v = new THREE.Vector3();
       for (const g of contact.groups as any[]) {
-        if (g.bone !== raw) continue;
+        // 胸は、上胸のボーンを持つモデルでは、体の前の面が上胸についていることがある(胸〜首の範囲に入る頂点は、どちらでも使う)
+        if (g.bone !== raw && !(bone === "chest" && g.bone === upperChest)) {
+          continue;
+        }
         g.mesh.skeleton.update();
         for (const i of g.all) {
           g.mesh.getVertexPosition(i, v).applyMatrix4(g.mesh.matrixWorld);
