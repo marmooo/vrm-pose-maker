@@ -240,6 +240,18 @@ const hipBendState = new WeakMap(); // hips ノード → 基準になる値
 // そこで両足は、位置も向きも変えずに床に残し、腰(前屈・しゃがみ・お尻を引く)・膝・体幹・腕だけで届かせる
 const OWN_LEG = /^(left|right)(LowerLeg|Foot)$/;
 const isPlanted = (e) => !!e.anchor?.own && OWN_LEG.test(e.anchor.name);
+// 手のひら・手の甲・指先で、太ももの骨についた膝(太ももの下側)に触れる目標。両手のとき、脚を残して解く(片手のときは、従来どおり腰を動かして解く。肘・前腕、お尻・太ももの付け根も従来どおり)
+const HAND_SURFACE = new Set(["center", "heel", "back", "fingers"]);
+const isKneeOnThigh = (vrm, e) => {
+  const a = e.anchor;
+  const m = a?.own && /^(left|right)UpperLeg$/.exec(a.name);
+  if (!m || !HAND_SURFACE.has(e.part)) return false;
+  const y = (b) =>
+    vrm.humanoid.getNormalizedBoneNode(b).getWorldPosition(_hv1).y;
+  const top = y(a.name);
+  const knee = y(`${m[1]}LowerLeg`);
+  return e.target.y < knee + 0.4 * (top - knee);
+};
 const PLANT_BEND_WEIGHT = 0.15; // 前屈の動きやすさ(立ったままでは届かないので、初めから使う)
 const PLANT_MOVE_AXES = { x: 0.05, y: 0.05, z: 0.05 }; // 腰の平行移動の動きやすさ
 const FOOT_TWIST_LENGTH = 0.15; // 足が水平からずれた角度(rad)を、つま先がずれる長さ(m)に換算する
@@ -4052,7 +4064,7 @@ export class IkManager {
 
   /** 足を残して解く目標か。足の目標も指定しているときは、足の置き方が優先なので、これまでの解き方にする */
   _plantedNow(vrm, e) {
-    return isPlanted(e) &&
+    return (isPlanted(e) || isKneeOnThigh(vrm, e)) &&
       !Object.entries(this._chains(vrm) ?? {}).some(([c, o]) =>
         o.enabled && IK_CHAINS[c].foot
       );
@@ -4066,7 +4078,9 @@ export class IkManager {
     this._attach(vrm, chain, e);
     if (
       e.anchor &&
-      !(IK_CHAINS[chain].foot ? isOnOtherLeg(chain, e) : isPlanted(e))
+      !(IK_CHAINS[chain].foot
+        ? isOnOtherLeg(chain, e)
+        : isPlanted(e) || isKneeOnThigh(vrm, e))
     ) e.anchor = null;
   }
 
@@ -5607,7 +5621,11 @@ export class IkManager {
     const active = enabled.filter(([chain]) => !IK_CHAINS[chain].foot);
     if (!active.length) return false;
     // 自分のすね・足に触れるときは、歩く・寝る・向き直るをせず、その場で足を残して解く(動いても目標に近づかない)
-    if (!feet.length && active.some(([, e]) => isPlanted(e))) {
+    if (
+      !feet.length &&
+      (active.some(([, e]) => isPlanted(e)) ||
+        (active.length > 1 && active.some(([, e]) => isKneeOnThigh(vrm, e))))
+    ) {
       const pending = this._reachOwnLeg(vrm, active, canMove);
       for (const [chain, e] of active) this._applyGrip(vrm, chain, e);
       return pending;
@@ -5781,7 +5799,10 @@ export class IkManager {
     // 解の悪さ(m): 目標との距離、体への入り込み、足の傾き、床の下に入った深さ
     const solve = (loose = false, locked = false) => {
       const gs = active.map(([chain, e]) => {
-        const g = { ...this._goal(chain, e), planted: isPlanted(e) };
+        const g = {
+          ...this._goal(chain, e),
+          planted: isPlanted(e) || isKneeOnThigh(vrm, e),
+        };
         const x = locked ? { ...g, lockHips: true } : g;
         return loose ? { ...x, target: { position: g.target.position } } : x;
       });
