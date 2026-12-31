@@ -252,6 +252,9 @@ const isKneeOnThigh = (vrm, e) => {
   const knee = y(`${m[1]}LowerLeg`);
   return e.target.y < knee + 0.4 * (top - knee);
 };
+const ARM_SHAPE = /(UpperArm|LowerArm|Hand)$/;
+const OTHER_ARM_SOFT = 0.05; // 反対の腕の当たり判定に入ってよい深さ(m)
+const SOFT_ARM_HEIGHT = 0.3; // 腰からこれ(m)より高い目標のとき、反対の腕に入ってよい
 const PLANT_BEND_WEIGHT = 0.15; // 前屈の動きやすさ(立ったままでは届かないので、初めから使う)
 const PLANT_MOVE_AXES = { x: 0.05, y: 0.05, z: 0.05 }; // 腰の平行移動の動きやすさ
 const FOOT_TWIST_LENGTH = 0.15; // 足が水平からずれた角度(rad)を、つま先がずれる長さ(m)に換算する
@@ -1635,6 +1638,7 @@ function prepareEnd(
     fingerLocal,
     hasPalm: !!spec.palm || !!spec.foot || !!spec.body,
     foot: !!spec.foot,
+    softArm: !limb && !spec.foot, // 手で触れるとき(肘・前腕などの部位ではなく)
     samples,
     pointNode,
     skip: new Set(limb?.skip ?? armSkip(spec, part, vrm)), // 触れる部位自身の点は、体の当たり判定から外す
@@ -1914,6 +1918,11 @@ function prepare(vrm, goals, bodySurface = null) {
         (chainEnd.samples.length + (chainEnd.avoidSets?.length ?? 0)) * 3,
       );
     }
+    // 腕組みのように、胸より上へ手を置くときだけ、反対の腕に少し入ってよい(膝・お尻では、ほかの解の邪魔になる)
+    chainEnd.softArm = chainEnd.softArm &&
+      !/(UpperArm|LowerArm|Hand)$/.test(goal.touching ?? "") &&
+      goal.target?.position.y >
+        hipsNode.getWorldPosition(new THREE.Vector3()).y + SOFT_ARM_HEIGHT;
     chains.push(chainEnd);
   }
   // 体幹の下にあって、解の途中で動く当たり判定のボーン(頭・首・解かない側の腕など)。体幹が曲がったとき、上から順に行列を更新する
@@ -2276,6 +2285,10 @@ function findPenetrations(ctx, bodySurface, out) {
           _dir,
           c.release && c.samples[k].mesh ? PENETRATION_REACH : 0, // 深く入った点を探すのは、押し出して確かめるときだけ(通常の解では遅くなる)
         );
+        // 反対の腕は、服がつぶれる程度には、入ってよい(腕組みで、手が反対の肩へ届かなくなるのを防ぐ)
+        if (c.softArm && !touched && ARM_SHAPE.test(bodySurface[i].name)) {
+          r += OTHER_ARM_SOFT;
+        }
         if (touched) {
           r += (tight
             ? (c.samples[k].allow ?? RELEASE_TOUCH)
