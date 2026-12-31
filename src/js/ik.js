@@ -261,6 +261,8 @@ const LEAN_SEEDS = [
   [10, 20, 10, 5, -10, 60],
   [10, 20, 10, 5, -10, 90],
 ];
+const FLOOR_FEET_WEIGHT = 0.1; // 床に手をつくとき、足を水平に保つ重み(planted の 1 に対する割合。強いと、深くしゃがめず届かなくなる)
+const FLOOR_TOUCH = 0.03; // 目標が床からこれ(m)以内なら、床に触れる目標
 const PLANT_BEND_WEIGHT = 0.15; // 前屈の動きやすさ(立ったままでは届かないので、初めから使う)
 const PLANT_MOVE_AXES = { x: 0.05, y: 0.05, z: 0.05 }; // 腰の平行移動の動きやすさ
 const FOOT_TWIST_LENGTH = 0.15; // 足が水平からずれた角度(rad)を、つま先がずれる長さ(m)に換算する
@@ -505,7 +507,8 @@ function solveLeg(hips, st, leg) {
   const wanted = st.rigidFeet ? _hq1.copy(leg.foot.quaternion) : null;
   clampToLimit(leg.foot, leg.footName, leg.flip);
   if (wanted) {
-    leg.over += wanted.angleTo(leg.foot.quaternion) * FOOT_TWIST_LENGTH;
+    leg.over += wanted.angleTo(leg.foot.quaternion) * FOOT_TWIST_LENGTH *
+      st.rigidFeet;
   }
 }
 function syncHipBend(hips) {
@@ -1673,6 +1676,11 @@ function prepare(vrm, goals, bodySurface = null) {
   const hipsNode = vrm.humanoid.getNormalizedBoneNode("hips");
   hipBendState.get(hipsNode)?.legs.forEach((l) => (l.free = false));
   const planted = goals.some((g) => g.planted);
+  // 手のひら・指で床に触れるときも、足を水平に保つ(足首が曲がりきらない深さまでしか、腰を落とさない。足が床に沈むと、体ごと持ち上がって、手が床から離れる)
+  const onFloor = goals.some((g) =>
+    !IK_CHAINS[g.chain].foot && HAND_SURFACE.has(g.part) &&
+    g.target?.position.y < floorOf(vrm) + FLOOR_TOUCH
+  );
   for (const goal of goals) {
     const spec = specFor(vrm, goal.chain, goal.part);
     let last = null;
@@ -1689,7 +1697,13 @@ function prepare(vrm, goals, bodySurface = null) {
       if ((j.hipBend || j.hipMove) && !captureHipBend(vrm)) continue; // 脚がつながっていないモデルは、腰を使わない
       if ((j.hipBend || j.hipMove) && goal.lockHips) continue; // 腰を固定して解く(触れる脚の目標が、動かない)
       if ((j.hipBend || j.hipMove) && goal.ownBody && spec.foot) continue; // 自分の体に付けた足の目標は、腰を動かしても近づかない(目標ごと動く)
-      if (j.hipBend || j.hipMove) hipBendState.get(node).rigidFeet = planted;
+      if (j.hipBend || j.hipMove) {
+        hipBendState.get(node).rigidFeet = planted
+          ? 1
+          : onFloor
+          ? FLOOR_FEET_WEIGHT
+          : 0;
+      }
       if (j.hipMove) {
         // 腰の平行移動: 基準の姿勢からのずれ(m)を未知数にする
         const st = hipBendState.get(node);

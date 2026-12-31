@@ -23,7 +23,7 @@ type Body = [string, [number, number, number], number, number, Side | "center"];
 /** 目標: 体の表面の点か、床の (x, z)(x は、その手・足の側が正) */
 type Goal = { body: Body } | { floor: [number, number] };
 /** 1 つの目標。chain は "hand" / "foot" と、その側("L" = 左 / "R" = 右) */
-type Item = [string, Goal];
+type Item = [string, Goal, string?]; // 3 つ目は、触れる部位(既定は手のひら)
 
 const SPOT = {
   胸: { body: ["chest", [0, 0, 1], 0, 1, "center"] } as Goal,
@@ -61,7 +61,12 @@ const CASES: [string, Item[]][] = [
     "handR",
     SPOT.同じ側のひざ,
   ]]],
-  ["両手 尻", [["handL", SPOT.同じ側の尻], ["handR", SPOT.同じ側の尻]]],
+  // 手のひらを両方の尻に当てると、手のひら同士が背中側で重なる向きになるので、指先で触れる
+  ["両手 尻(指先)", [["handL", SPOT.同じ側の尻, "fingers"], [
+    "handR",
+    SPOT.同じ側の尻,
+    "fingers",
+  ]]],
   ["両手 頭のてっぺんと尻", [["handL", SPOT.頭のてっぺん], [
     "handR",
     SPOT.同じ側の尻,
@@ -120,9 +125,10 @@ for (const file of targets) {
           chain: string;
           isHand: boolean;
           label: string;
+          part?: string;
           fixed?: THREE.Vector3;
         }[] = [];
-        for (const [who, goal] of items) {
+        for (const [who, goal, part] of items) {
           const isHand = who.startsWith("hand");
           const sign = who.endsWith("L") ? 1 : -1; // 左側は +x
           const chain = (sign > 0 ? "left" : "right") +
@@ -148,11 +154,12 @@ for (const file of targets) {
             normal = d.clone().normalize();
             label = bone;
           }
-          await rig.touch(chain, point, normal);
+          await rig.touch(chain, point, normal, 80, part ? { part } : {});
           placed.push({
             chain,
             isHand,
             label,
+            part,
             fixed: "floor" in goal ? point : undefined,
           });
         }
@@ -163,7 +170,9 @@ for (const file of targets) {
           const cur = rig.currentTarget(p.chain)!;
           let err: number, extra = "";
           if (p.isHand) {
-            const hc = rig.handContact(p.chain, cur.point, cur.normal);
+            const hc = p.part
+              ? rig.partContact(p.chain, cur.point, cur.normal, p.part)
+              : rig.handContact(p.chain, cur.point, cur.normal);
             err = hc.dist;
             const pen = rig.penetration(p.chain);
             extra = ` / 腕の入り込み ${(pen * 100).toFixed(1)} cm`;
