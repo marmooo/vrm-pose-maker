@@ -255,6 +255,12 @@ const isKneeOnThigh = (vrm, e) => {
 const ARM_SHAPE = /(UpperArm|LowerArm|Hand)$/;
 const OTHER_ARM_SOFT = 0.05; // 反対の腕の当たり判定に入ってよい深さ(m)
 const SOFT_ARM_HEIGHT = 0.3; // 腰からこれ(m)より高い目標のとき、反対の腕に入ってよい
+const FLOOR_MARGIN = 0.02; // 床の下へ出てよい深さ(m)。これを超えた分は、届いていない分として数える
+// 前に倒す姿勢の候補(度): 腰・背骨・胸・上胸の前屈、太ももの前屈(足を床に付けたまま、腰だけを前へ倒す)、膝の曲げ
+const LEAN_SEEDS = [
+  [10, 20, 10, 5, -10, 60],
+  [10, 20, 10, 5, -10, 90],
+];
 const PLANT_BEND_WEIGHT = 0.15; // 前屈の動きやすさ(立ったままでは届かないので、初めから使う)
 const PLANT_MOVE_AXES = { x: 0.05, y: 0.05, z: 0.05 }; // 腰の平行移動の動きやすさ
 const FOOT_TWIST_LENGTH = 0.15; // 足が水平からずれた角度(rad)を、つま先がずれる長さ(m)に換算する
@@ -6462,6 +6468,19 @@ export class IkManager {
         pending;
       pending = this._retryTogetherOnce(vrm, enabled, canMove, true, true) ||
         pending;
+      // 手と足が近いときは、腰・背骨・膝の曲げ方で届くかどうかがほぼ決まる。上体を前に倒した姿勢を、先に作ってから解く
+      if (enabled.some(([chain]) => IK_CHAINS[chain].foot)) {
+        for (let i = 0; i < LEAN_SEEDS.length; i++) {
+          pending = this._retryTogetherOnce(
+            vrm,
+            enabled,
+            canMove,
+            true,
+            true,
+            i,
+          ) || pending;
+        }
+      }
     }
     return pending;
   }
@@ -6470,9 +6489,9 @@ export class IkManager {
    * @param {boolean} fold 前屈を使いやすくするか
    * @param {boolean} forget 手の解き方の記憶(保持した腕の姿勢・止まった判定など)を捨てて、長めに解くか
    */
-  _retryTogetherOnce(vrm, enabled, canMove, fold, forget) {
+  _retryTogetherOnce(vrm, enabled, canMove, fold, forget, lean = -1) {
     const keyName = (fold ? "ikFoldKey" : "ikTogetherKey") +
-      (forget ? "Forget" : "");
+      (forget ? "Forget" : "") + (lean >= 0 ? `Lean${lean}` : "");
     const feet = enabled.filter(([chain]) => IK_CHAINS[chain].foot);
     if (feet.length === enabled.length) return false;
     const u = vrm.scene.userData;
@@ -6520,6 +6539,23 @@ export class IkManager {
         this._resetSolveState(vrm, e);
       }
     }
+    if (lean >= 0) {
+      const [hips, spine, chest, upperChest, upperLeg, lowerLeg] =
+        LEAN_SEEDS[lean];
+      const pitch = (bone, deg) =>
+        vrm.humanoid.getNormalizedBoneNode(bone)?.quaternion.setFromEuler(
+          new THREE.Euler(deg * Math.PI / 180, 0, 0),
+        );
+      pitch("hips", hips);
+      pitch("spine", spine);
+      pitch("chest", chest);
+      pitch("upperChest", upperChest);
+      for (const side of ["left", "right"]) {
+        pitch(`${side}UpperLeg`, upperLeg);
+        pitch(`${side}LowerLeg`, lowerLeg);
+      }
+      vrm.scene.updateMatrixWorld(true);
+    }
     // 足を先に置いてから、全部を解く。接地の持ち上げ(アプリがフレームごとにすること)も、同じように行う
     if (feet.length) this._solveAll(vrm, feet, canMove);
     let stable = false; // 解き直した姿勢が、解いても動かなくなったか(ゆれ続ける解は採用しない)
@@ -6547,16 +6583,6 @@ export class IkManager {
     HIP_BEND_AXES.x = HIP_BEND_DEFAULT;
     u[keyName] = key;
     const after = worst();
-    if (Deno.env.get("DBG")) {
-      console.log(
-        "TOG",
-        fold,
-        forget,
-        before.toFixed(3),
-        after.toFixed(3),
-        stable,
-      );
-    }
     // 明らかに良くなったときだけ採用する。記憶を捨てた解き直しは、悪さが 5 cm 未満に収まって少しでも良くなれば採用する
     if (
       stable &&
@@ -6736,9 +6762,19 @@ export class IkManager {
         this._followAnchor(e);
         drift = e.target.distanceTo(target0);
       }
+      // 床の下へ出る姿勢は、体が持ち上がって目標が逃げるので、出た分も、届いていない分として数える(指が床へ入る手首の向きなど)
+      let under = 0;
+      if (results && this._callbacks.getLowestY) {
+        vrm.humanoid.update();
+        vrm.scene.updateMatrixWorld(true);
+        const low = this._callbacks.getLowestY(vrm);
+        if (low !== null) {
+          under = Math.max(0, floorOf(vrm) - low - FLOOR_MARGIN);
+        }
+      }
       if (
         results &&
-        results[index].posErr + 2 * results[index].depth + drift <
+        results[index].posErr + 2 * results[index].depth + drift + under <
           currentErr * 0.5 &&
         // 可動域を広げて解いた姿勢は、可動域の中へ戻ったものだけ使う
         (seed !== "relax" || this._armViolation(vrm, chain) <= RELAX_VIOLATION)
