@@ -31,7 +31,8 @@ const SPOT = {
   頭のてっぺん: { body: ["head", [0, 1, 0], 0, 1, "center"] } as Goal,
   ほお: { body: ["head", [0, 0, 1], 0.1, 0.6, "center"] } as Goal,
   反対の肩: { body: ["Shoulder", [0, 1, 0], 0, 1, "opposite"] } as Goal,
-  反対の前腕: { body: ["LowerArm", [0, 0, 1], 0.2, 0.8, "opposite"] } as Goal,
+  // 前腕の真ん中まで含めると、手のひらを2つ重ねる向きになり人でも難しいので、肘に近い側(手で肘をつかむ形)を触る
+  反対の前腕: { body: ["LowerArm", [0, 0, 1], 0.1, 0.55, "opposite"] } as Goal,
   反対のひざ: { body: ["LowerLeg", [0, 0, 1], 0, 0.2, "opposite"] } as Goal,
   同じ側のひざ: { body: ["LowerLeg", [0, 0, 1], 0, 0.2, "same"] } as Goal,
   同じ側の尻: { body: ["hips", [0, 0, -1], 0, 1, "same"] } as Goal,

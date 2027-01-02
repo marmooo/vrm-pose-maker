@@ -1105,6 +1105,7 @@ const HAND_SUPPORT_BONES = [
 ];
 const HAND_SUPPORT_BAND = 0.03; // 手のひら側の端から、この範囲の頂点だけを接触の判定に使う(m)
 const HAND_SUPPORT_MAX = 160;
+const LIMB_SUPPORT_BINS = 4; // 前腕・すねのように長い部位の面を、骨に沿って分ける数(肘・膝のような短い部位は分けない)
 
 /** collectHandPoints の点が、どのノードの座標か(手のひらなら手、肘・前腕・体の点なら、その部位のノード) */
 function handPointsNode(vrm, chainName, part = "center") {
@@ -1222,18 +1223,32 @@ export function collectHandPoints(vrm, chainName, part = "center") {
     }
     if (inRegion.length) region = inRegion;
   }
-  // その部位の面側(部位の向き)の端に近い頂点だけを残す
-  let maxD = -Infinity;
+  // その部位の面側(部位の向き)の端に近い頂点だけを残す。
+  // 腕・脚の途中の部位は、骨に沿って区間に分け、区間ごとに端を探す(袖口だけが広がった服でも、前腕全体の面が残る)
+  const bins = limb && limb.t[1] - limb.t[0] > 0.5 ? LIMB_SUPPORT_BINS : 1;
+  const axisPos = limb
+    ? vrm.humanoid.getNormalizedBoneNode(`${spec.side}${limb.child}`)?.position
+    : null;
+  const binOf = (i) => {
+    if (bins === 1 || !axisPos) return 0;
+    const len2 = axisPos.lengthSq();
+    const t = (region[i] * axisPos.x + region[i + 1] * axisPos.y +
+      region[i + 2] * axisPos.z) / len2;
+    const u = (t - limb.t[0]) / (limb.t[1] - limb.t[0]);
+    return Math.min(bins - 1, Math.max(0, Math.floor(u * bins)));
+  };
+  const maxD = new Array(bins).fill(-Infinity);
   for (let i = 0; i < region.length; i += 3) {
-    maxD = Math.max(
-      maxD,
+    const b = binOf(i);
+    maxD[b] = Math.max(
+      maxD[b],
       region[i] * n.x + region[i + 1] * n.y + region[i + 2] * n.z,
     );
   }
   const kept = [];
   for (let i = 0; i < region.length; i += 3) {
     const d = region[i] * n.x + region[i + 1] * n.y + region[i + 2] * n.z;
-    if (d >= maxD - HAND_SUPPORT_BAND) {
+    if (d >= maxD[binOf(i)] - HAND_SUPPORT_BAND) {
       kept.push(region[i], region[i + 1], region[i + 2]);
     }
   }
@@ -2167,6 +2182,56 @@ const TRUNK_REACH_ERROR = 0.01;
 const ATTACH_RADIUS = 0.02;
 // 目標点を体の部位につけるとき、当たり判定の形(メッシュより少し内側)からこの距離(m)以内なら、その部位の表面とみなす
 const ANCHOR_RADIUS = 0.05;
+const SKIN_RADIUS = 0.03; // 目標点に近い皮膚の頂点を探す範囲(m)
+const SKIN_MIN_WEIGHT = 0.08; // これより弱い骨の引きは、数えない
+const _sv = new THREE.Vector3();
+const _bm = new THREE.Matrix4();
+/**
+ * 目標点のそばの皮膚の頂点が、どの骨にどれだけ引かれているか。
+ * 膝や肘のように関節のそばの点は、2 本の骨に引かれる。1 本の骨につけると、関節を曲げたとき、点が皮膚から離れて空中に浮く。
+ * 1 本の骨だけに引かれる点(または近くに皮膚がない点)は、null を返す。
+ */
+function skinBlend(vrm, p) {
+  const hm = vrm.humanoid;
+  const toNode = new Map();
+  for (const name of Object.keys(hm.humanBones)) {
+    const raw = hm.getRawBoneNode(name);
+    const node = hm.getNormalizedBoneNode(name);
+    if (raw && node) toNode.set(raw, node);
+  }
+  const humanNode = (bone) => {
+    for (let o = bone; o; o = o.parent) if (toNode.has(o)) return toNode.get(o);
+    return null;
+  };
+  let bestD = SKIN_RADIUS * SKIN_RADIUS;
+  let found = null;
+  vrm.scene.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.visible || !o.skeleton) return;
+    const a = o.geometry.attributes;
+    if (!a.skinIndex || !a.skinWeight) return;
+    o.skeleton.update();
+    for (let i = 0, n = a.position.count; i < n; i++) {
+      o.getVertexPosition(i, _sv).applyMatrix4(o.matrixWorld);
+      const d = _sv.distanceToSquared(p);
+      if (d >= bestD) continue;
+      bestD = d;
+      const w = new Map();
+      for (let k = 0; k < 4; k++) {
+        const weight = a.skinWeight.getComponent(i, k);
+        if (weight < SKIN_MIN_WEIGHT) continue;
+        const node = humanNode(
+          o.skeleton.bones[a.skinIndex.getComponent(i, k)],
+        );
+        if (node) w.set(node, (w.get(node) ?? 0) + weight);
+      }
+      found = w;
+    }
+  });
+  if (!found || found.size < 2) return null;
+  let sum = 0;
+  for (const v of found.values()) sum += v;
+  return [...found].map(([node, v]) => ({ node, w: v / sum }));
+}
 // 手が目標からこれより遠いときは、先に位置だけで解く(m)
 const PRESOLVE_DISTANCE = 0.08;
 // 目標が頭や首の上にあるときの、体幹の動かしやすさ(1 が普通、0 で固定)
@@ -3757,6 +3822,19 @@ export class IkManager {
       n0: e.normal?.clone() ?? null,
       b0: e.fingerBase?.clone() ?? null,
     };
+    // 関節のそばの点は、皮膚と同じように、近くの骨の動きを重みで混ぜてついていく
+    vrm.scene.updateMatrixWorld(true);
+    const blend = skinBlend(vrm, e.target);
+    // 選んだ骨が混ぜる骨に入っていないとき(別の部位の皮膚が近くにあるだけ)は、混ぜない
+    // 選んだ骨が、皮膚がいちばん強く付いている骨のときは、そのまま骨についていく(関節の反対側の骨を混ぜると、かえってずれる)
+    const main = blend?.reduce((m, b) => (b.w > m.w ? b : m));
+    if (main && main.node !== best && blend.some((b) => b.node === best)) {
+      e.anchor.blend = blend.map(({ node, w }) => ({
+        node,
+        w,
+        inv: node.matrixWorld.clone().invert(),
+      }));
+    }
   }
 
   /** 肩から、触れる部位までの届く長さ(手なら腕の長さ、肘なら上腕の長さ) */
@@ -3772,7 +3850,23 @@ export class IkManager {
     const a = e.anchor;
     if (!a || e.deferred) return; // 微調整のドラッグ中は、丸を引き戻さない
     _m.multiplyMatrices(a.node.matrixWorld, a.inv);
-    e.target.copy(a.p0).applyMatrix4(_m);
+    if (a.blend) {
+      e.target.set(0, 0, 0);
+      for (const { node, w, inv } of a.blend) {
+        e.target.addScaledVector(
+          _sv.copy(a.p0).applyMatrix4(
+            _bm.multiplyMatrices(node.matrixWorld, inv),
+          ),
+          w,
+        );
+      }
+    } else e.target.copy(a.p0).applyMatrix4(_m);
+    if (a.blend) {
+      // 向きは、いちばん重みの大きい骨に合わせる
+      let top = a.blend[0];
+      for (const b of a.blend) if (b.w > top.w) top = b;
+      _m.multiplyMatrices(top.node.matrixWorld, top.inv);
+    }
     e.marker.position.copy(e.target);
     if (a.n0 && e.normal) e.normal.copy(a.n0).transformDirection(_m);
     if (a.b0 && e.fingerBase) e.fingerBase.copy(a.b0).transformDirection(_m);
