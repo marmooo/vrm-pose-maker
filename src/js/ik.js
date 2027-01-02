@@ -38,6 +38,7 @@ const ARM_AXES = {
 const TRUNK_AXES = { x: 0.12, y: 0.06, z: 0.12 };
 // 股関節から体を曲げる(前屈): 骨盤を前へ倒し、脚は今の向きのまま残す。つま先や低い所へ届かせる
 const HIP_BEND_DEFAULT = 0.02;
+const LOW_HANDS = 0.7; // 両手の目標がどちらもこの高さ(m)より低いとき、体を前に倒す解き直しも試す
 const HIP_BEND_FOLD = 0.2; // 届かないときの解き直し(前屈)で、腰を曲げやすくする重み
 const HIP_BEND_AXES = { x: HIP_BEND_DEFAULT }; // 腕や背骨で届くうちは使わず、届かないときだけ曲げる
 const SHIFT_WEIGHT = 0.01; // 置いていない足を動かす量の動きやすさ。届かない・胴にめり込むときだけ使うよう、小さくする
@@ -6568,8 +6569,13 @@ export class IkManager {
     pending = this._retryTogetherOnce(vrm, enabled, canMove, true, false) ||
       pending;
     // 手と足を指定していて、まだ届かなければ、手の解き方の記憶も捨てて、時間をかけて解き直す
+    const lowHands = enabled.length > 1 &&
+      enabled.every(([chain, e]) =>
+        !IK_CHAINS[chain].foot && e.target.y < floorOf(vrm) + LOW_HANDS
+      );
     if (
       (enabled.length === 1 && enabled[0][1].target.y < floorOf(vrm) + 0.3) ||
+      lowHands ||
       enabled.some(([chain]) => IK_CHAINS[chain].foot)
     ) {
       pending = this._retryTogetherOnce(vrm, enabled, canMove, false, true) ||
@@ -6577,7 +6583,7 @@ export class IkManager {
       pending = this._retryTogetherOnce(vrm, enabled, canMove, true, true) ||
         pending;
       // 手と足が近いときは、腰・背骨・膝の曲げ方で届くかどうかがほぼ決まる。上体を前に倒した姿勢を、先に作ってから解く
-      if (enabled.some(([chain]) => IK_CHAINS[chain].foot)) {
+      if (lowHands || enabled.some(([chain]) => IK_CHAINS[chain].foot)) {
         for (let i = 0; i < LEAN_SEEDS.length; i++) {
           pending = this._retryTogetherOnce(
             vrm,
